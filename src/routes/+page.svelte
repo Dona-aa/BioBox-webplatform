@@ -29,13 +29,13 @@
 					</svg>
 				</span>
 
-				<span class="text-[23px] font-semibold tracking-[-0.055em] text-white">
+				<span class="font-heading text-[23px] font-bold tracking-[-0.055em] text-white">
 					BioBox
 				</span>
 			</a>
 
 			<nav
-				class="hidden items-center gap-10 text-[13px] font-medium md:flex"
+				class="hidden items-center gap-10 font-sans text-[13px] font-medium md:flex"
 				aria-label={m.home_navigation()}
 			>
 				<a href="/" class="border-b border-[#A1BFA9] pb-2 text-white">
@@ -166,7 +166,7 @@
 						{m.home_live_tag()}
 					</p>
 
-					<h1 class="mt-10 font-serif text-[clamp(3.2rem,6.2vw,6.8rem)] font-normal leading-[1.04] tracking-[-0.055em] text-white">
+					<h1 class="mt-10 font-hero text-[clamp(3.2rem,6.2vw,6.8rem)] font-semibold leading-[1.04] tracking-[-0.055em] text-white">
 						{m.home_hero()}
 					</h1>
 
@@ -213,28 +213,34 @@
 					<p class="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#A9BBAE]">
 						{m.home_readings()}
 					</p>
-					<p class="mt-3 font-serif text-[34px] text-white">{m.home_live()}</p>
+					<p class="mt-3 font-heading text-[34px] font-medium text-white">
+						{m.home_live()}
+					</p>
 				</div>
 
 				<div class="lg:border-r lg:border-white/15 lg:px-10">
 					<p class="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#A9BBAE]">
 						{m.home_history()}
 					</p>
-					<p class="mt-3 font-serif text-[34px] text-white">{m.home_day()}</p>
+					<p class="mt-3 font-heading text-[34px] font-medium text-white">
+						{m.home_day()}
+					</p>
 				</div>
 
 				<div class="lg:border-r lg:border-white/15 lg:px-10">
 					<p class="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#A9BBAE]">
 						{m.home_sensors()}
 					</p>
-					<p class="mt-3 font-serif text-[34px] text-white">4</p>
+					<p class="mt-3 font-heading text-[34px] font-medium text-white">4</p>
 				</div>
 
 				<div class="lg:pl-10">
 					<p class="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#A9BBAE]">
 						{m.home_access()}
 					</p>
-					<p class="mt-3 font-serif text-[34px] text-white">{m.home_sign_in_required()}</p>
+					<p class="mt-3 font-heading text-[34px] font-medium text-white">
+						{m.home_sign_in_required()}
+					</p>
 				</div>
 			</div>
 		</section>
@@ -247,7 +253,7 @@
 						<p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#486B57]">
 							{m.home_platform_label()}
 						</p>
-						<h2 class="mt-5 max-w-[700px] font-serif text-[clamp(2.8rem,4vw,4.6rem)] font-normal leading-[1.1] tracking-[-0.05em] text-[#25312A]">
+						<h2 class="mt-5 max-w-[700px] font-heading text-[clamp(2.8rem,4vw,4.6rem)] font-medium leading-[1.1] tracking-[-0.05em] text-[#25312A]">
 							{m.home_overview()}
 						</h2>
 					</div>
@@ -259,9 +265,9 @@
 
 				<div class="mx-auto max-w-[1050px]">
 					<div class="grid gap-4 border-b border-[#BBC6BF] py-7 sm:grid-cols-[55px_1fr] sm:gap-8">
-						<span class="pt-1 text-[12px] font-semibold text-[#53705E]">01</span>
+						<span class="pt-1 font-heading text-[12px] font-semibold text-[#53705E]">01</span>
 						<div>
-							<h3 class="text-[22px] font-semibold tracking-tight text-[#26312B]">
+							<h3 class="font-heading text-[22px] font-semibold tracking-tight text-[#26312B]">
 								{m.home_live_readings()}
 							</h3>
 							<p class="mt-3 max-w-[680px] text-[15px] leading-7 text-[#66716A]">
@@ -271,9 +277,9 @@
 					</div>
 
 					<div class="grid gap-4 border-b border-[#BBC6BF] py-7 sm:grid-cols-[55px_1fr] sm:gap-8">
-						<span class="pt-1 text-[12px] font-semibold text-[#53705E]">02</span>
+						<span class="pt-1 font-heading text-[12px] font-semibold text-[#53705E]">02</span>
 						<div>
-							<h3 class="text-[22px] font-semibold tracking-tight text-[#26312B]">
+							<h3 class="font-heading text-[22px] font-semibold tracking-tight text-[#26312B]">
 								{m.home_charts()}
 							</h3>
 							<p class="mt-3 max-w-[680px] text-[15px] leading-7 text-[#66716A]">
@@ -283,49 +289,24 @@
 					</div>
 
 					<div class="grid gap-4 border-b border-[#BBC6BF] py-7 sm:grid-cols-[55px_1fr] sm:gap-8">
-						<span class="pt-1 text-[12px] font-semibold text-[#53705E]">03</span>
+						<span class="pt-1 font-heading text-[12px] font-semibold text-[#53705E]">03</span>
 						<div>
-							<h3 class="text-[22px] font-semibold tracking-tight text-[#26312B]">
-								{m.home_status()}
+							<h3 class="font-heading text-[22px] font-semibold tracking-tight text-[#26312B]">
+								{m.home_dashboard()}
 							</h3>
 							<p class="mt-3 max-w-[680px] text-[15px] leading-7 text-[#66716A]">
-								{m.home_status_detail()}
-							</p>
-						</div>
-					</div>
-
-					<div class="grid gap-4 border-b border-[#BBC6BF] py-7 sm:grid-cols-[55px_1fr] sm:gap-8">
-						<span class="pt-1 text-[12px] font-semibold text-[#53705E]">04</span>
-						<div>
-							<h3 class="text-[22px] font-semibold tracking-tight text-[#26312B]">
-								{m.home_secure()}
-							</h3>
-							<p class="mt-3 max-w-[680px] text-[15px] leading-7 text-[#66716A]">
-								{m.home_secure_detail()}
+								{m.home_intro()}
 							</p>
 						</div>
 					</div>
 				</div>
 
-				<div class="mt-10 flex justify-end">
+				<div class="mt-12 flex justify-center">
 					<a
 						href="/dashboard"
-						class="group inline-flex items-center gap-5 border-b border-[#385C46] pb-2 text-[14px] font-semibold text-[#385C46] transition-colors duration-200 hover:text-[#1C2B23]"
+						class="inline-flex items-center justify-center border border-[#26312B] px-7 py-4 text-[14px] font-semibold text-[#26312B] transition-colors duration-200 hover:bg-[#26312B] hover:text-white"
 					>
-						{m.home_discover()}
-						<svg
-							viewBox="0 0 24 24"
-							class="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.8"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M5 12h14" />
-							<path d="m13 6 6 6-6 6" />
-						</svg>
+						{m.home_open_dashboard()} →
 					</a>
 				</div>
 			</div>
@@ -338,7 +319,7 @@
 					<p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#A4BBAA]">
 						{m.home_technology()}
 					</p>
-					<h2 class="mt-7 font-serif text-[clamp(2.9rem,4.5vw,5.3rem)] font-normal leading-[1.1] tracking-[-0.05em] text-white">
+					<h2 class="mt-7 font-heading text-[clamp(2.9rem,4.5vw,5.3rem)] font-medium leading-[1.1] tracking-[-0.05em] text-white">
 						{m.home_tech_title()}
 					</h2>
 					<p class="mt-7 max-w-[600px] text-[16px] leading-8 text-[#AEBEB3]">
@@ -348,8 +329,8 @@
 
 				<div class="mt-16 grid gap-10 md:grid-cols-3 md:gap-8">
 					<div class="border-t border-white/25 pt-7">
-						<p class="font-serif text-[48px] font-normal leading-none text-[#91B09A]">01</p>
-						<h3 class="mt-8 text-[22px] font-semibold tracking-tight text-white">
+						<p class="font-heading text-[48px] font-medium leading-none text-[#91B09A]">01</p>
+						<h3 class="mt-8 font-heading text-[22px] font-semibold tracking-tight text-white">
 							{m.home_measure()}
 						</h3>
 						<p class="mt-4 max-w-[340px] text-[15px] leading-7 text-[#AEBEB3]">
@@ -358,8 +339,8 @@
 					</div>
 
 					<div class="border-t border-white/25 pt-7">
-						<p class="font-serif text-[48px] font-normal leading-none text-[#91B09A]">02</p>
-						<h3 class="mt-8 text-[22px] font-semibold tracking-tight text-white">
+						<p class="font-heading text-[48px] font-medium leading-none text-[#91B09A]">02</p>
+						<h3 class="mt-8 font-heading text-[22px] font-semibold tracking-tight text-white">
 							{m.home_process()}
 						</h3>
 						<p class="mt-4 max-w-[340px] text-[15px] leading-7 text-[#AEBEB3]">
@@ -368,8 +349,8 @@
 					</div>
 
 					<div class="border-t border-white/25 pt-7">
-						<p class="font-serif text-[48px] font-normal leading-none text-[#91B09A]">03</p>
-						<h3 class="mt-8 text-[22px] font-semibold tracking-tight text-white">
+						<p class="font-heading text-[48px] font-medium leading-none text-[#91B09A]">03</p>
+						<h3 class="mt-8 font-heading text-[22px] font-semibold tracking-tight text-white">
 							{m.home_visualize()}
 						</h3>
 						<p class="mt-4 max-w-[340px] text-[15px] leading-7 text-[#AEBEB3]">
@@ -388,7 +369,7 @@
 						<p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#4A6A56]">
 							{m.home_about_label()}
 						</p>
-						<h2 class="mt-7 font-serif text-[clamp(2.9rem,4.5vw,5.3rem)] font-normal leading-[1.1] tracking-[-0.05em] text-[#25312B]">
+						<h2 class="mt-7 font-heading text-[clamp(2.9rem,4.5vw,5.3rem)] font-medium leading-[1.1] tracking-[-0.05em] text-[#25312B]">
 							{m.home_about_title()}
 						</h2>
 					</div>
@@ -403,7 +384,7 @@
 
 						<div class="mt-14 grid gap-8 border-t border-[#AEBDB3] pt-8 sm:grid-cols-2">
 							<div>
-								<h3 class="text-[17px] font-semibold text-[#26312B]">
+								<h3 class="font-heading text-[17px] font-semibold text-[#26312B]">
 									{m.home_hardware()}
 								</h3>
 								<p class="mt-3 text-[14px] leading-7 text-[#66746B]">
@@ -412,7 +393,7 @@
 							</div>
 
 							<div>
-								<h3 class="text-[17px] font-semibold text-[#26312B]">
+								<h3 class="font-heading text-[17px] font-semibold text-[#26312B]">
 									{m.home_software()}
 								</h3>
 								<p class="mt-3 text-[14px] leading-7 text-[#66746B]">
@@ -432,7 +413,7 @@
 					<p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#4A6A56]">
 						{m.home_faq()}
 					</p>
-					<h2 class="mt-7 font-serif text-[clamp(2.9rem,4.2vw,5rem)] font-normal leading-tight tracking-[-0.05em] text-[#26312B]">
+					<h2 class="mt-7 font-heading text-[clamp(2.9rem,4.2vw,5rem)] font-medium leading-tight tracking-[-0.05em] text-[#26312B]">
 						{m.home_faq_title()}
 					</h2>
 					<p class="mt-6 max-w-[350px] text-[16px] leading-8 text-[#66746B]">
@@ -442,7 +423,7 @@
 
 				<div class="divide-y divide-[#BBC6BF] border-y border-[#BBC6BF] lg:col-span-8">
 					<details class="group py-7">
-						<summary class="flex cursor-pointer list-none items-center justify-between gap-6 text-[16px] font-semibold text-[#26312B] [&::-webkit-details-marker]:hidden">
+						<summary class="flex cursor-pointer list-none items-center justify-between gap-6 font-heading text-[16px] font-semibold text-[#26312B] [&::-webkit-details-marker]:hidden">
 							{m.home_refresh_q()}
 							<svg viewBox="0 0 24 24" class="h-5 w-5 shrink-0 text-[#4A6A56] transition-transform duration-200 group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
 								<path d="m6 9 6 6 6-6" />
@@ -454,7 +435,7 @@
 					</details>
 
 					<details class="group py-7">
-						<summary class="flex cursor-pointer list-none items-center justify-between gap-6 text-[16px] font-semibold text-[#26312B] [&::-webkit-details-marker]:hidden">
+						<summary class="flex cursor-pointer list-none items-center justify-between gap-6 font-heading text-[16px] font-semibold text-[#26312B] [&::-webkit-details-marker]:hidden">
 							{m.home_values_q()}
 							<svg viewBox="0 0 24 24" class="h-5 w-5 shrink-0 text-[#4A6A56] transition-transform duration-200 group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
 								<path d="m6 9 6 6 6-6" />
@@ -466,7 +447,7 @@
 					</details>
 
 					<details class="group py-7">
-						<summary class="flex cursor-pointer list-none items-center justify-between gap-6 text-[16px] font-semibold text-[#26312B] [&::-webkit-details-marker]:hidden">
+						<summary class="flex cursor-pointer list-none items-center justify-between gap-6 font-heading text-[16px] font-semibold text-[#26312B] [&::-webkit-details-marker]:hidden">
 							{m.home_status_q()}
 							<svg viewBox="0 0 24 24" class="h-5 w-5 shrink-0 text-[#4A6A56] transition-transform duration-200 group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
 								<path d="m6 9 6 6 6-6" />
@@ -478,7 +459,7 @@
 					</details>
 
 					<details class="group py-7">
-						<summary class="flex cursor-pointer list-none items-center justify-between gap-6 text-[16px] font-semibold text-[#26312B] [&::-webkit-details-marker]:hidden">
+						<summary class="flex cursor-pointer list-none items-center justify-between gap-6 font-heading text-[16px] font-semibold text-[#26312B] [&::-webkit-details-marker]:hidden">
 							{m.home_privacy_q()}
 							<svg viewBox="0 0 24 24" class="h-5 w-5 shrink-0 text-[#4A6A56] transition-transform duration-200 group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
 								<path d="m6 9 6 6 6-6" />
@@ -499,7 +480,7 @@
 					<p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#A9C4B0]">
 						BIOBOX
 					</p>
-					<h2 class="mt-6 font-serif text-[clamp(2.9rem,4.2vw,5rem)] font-normal leading-tight tracking-[-0.05em] text-white">
+					<h2 class="mt-6 font-heading text-[clamp(2.9rem,4.2vw,5rem)] font-medium leading-tight tracking-[-0.05em] text-white">
 						{m.home_cta()}
 					</h2>
 					<p class="mt-6 max-w-lg text-[16px] leading-8 text-[#B5C6BA]">
@@ -543,14 +524,18 @@
 	<footer class="border-t border-white/10 bg-[#1C2B23]">
 		<div class="mx-auto grid max-w-[1400px] gap-12 px-6 py-16 sm:grid-cols-2 lg:grid-cols-12 lg:px-12">
 			<div class="lg:col-span-6">
-				<p class="text-[25px] font-semibold tracking-[-0.055em] text-white">BioBox</p>
+				<p class="font-heading text-[25px] font-bold tracking-[-0.055em] text-white">
+					BioBox
+				</p>
 				<p class="mt-5 max-w-sm text-[15px] leading-7 text-[#A9BBAE]">
 					{m.home_footer_detail()}
 				</p>
 			</div>
 
 			<div class="lg:col-span-3">
-				<p class="text-[13px] font-semibold text-white">{m.home_platform()}</p>
+				<p class="font-heading text-[13px] font-semibold text-white">
+					{m.home_platform()}
+				</p>
 				<div class="mt-6 flex flex-col gap-4 text-[13px] text-[#A9BBAE]">
 					<a href="/dashboard" class="transition-colors duration-200 hover:text-white">
 						{m.home_dashboard()}
@@ -565,7 +550,9 @@
 			</div>
 
 			<div class="lg:col-span-3">
-				<p class="text-[13px] font-semibold text-white">{m.home_account()}</p>
+				<p class="font-heading text-[13px] font-semibold text-white">
+					{m.home_account()}
+				</p>
 				<div class="mt-6 flex flex-col gap-4 text-[13px] text-[#A9BBAE]">
 					<a href="/login" class="transition-colors duration-200 hover:text-white">
 						{m.home_login()}
