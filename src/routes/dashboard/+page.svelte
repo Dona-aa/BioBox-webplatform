@@ -654,7 +654,7 @@
 		};
 	}
 
-	// Lichtintensität
+	// Lichtstärke
 
 	function lightConfig(rows) {
 		return {
@@ -668,11 +668,15 @@
 						label: m.dashboard_light_intensity(),
 						data: rows.map((row) => row.value),
 
-						backgroundColor: colors.light,
-						hoverBackgroundColor: '#9B7026',
+						backgroundColor: '#B99A5E',
+						hoverBackgroundColor: '#9B793D',
 
-						borderRadius: 3,
-						maxBarThickness: 32
+						borderWidth: 0,
+						borderRadius: 0,
+
+						barPercentage: 0.85,
+						categoryPercentage: 0.85,
+						maxBarThickness: 48
 					}
 				]
 			},
@@ -685,9 +689,16 @@
 
 				layout: {
 					padding: {
-						left: 4,
-						right: 4
+						top: 8,
+						right: 8,
+						left: 0,
+						bottom: 0
 					}
+				},
+
+				interaction: {
+					mode: 'index',
+					intersect: false
 				},
 
 				plugins: {
@@ -697,14 +708,28 @@
 
 					tooltip: {
 						displayColors: false,
-						backgroundColor: '#FCFCF9',
-						borderColor: '#D5DBD0',
-						borderWidth: 1,
 
-						titleColor: '#606B61',
-						bodyColor: '#20251F',
+						backgroundColor: '#46613D',
+						titleColor: '#FFFFFF',
+						bodyColor: '#FFFFFF',
 
-						padding: 10,
+						titleAlign: 'center',
+						bodyAlign: 'center',
+
+						padding: 9,
+						cornerRadius: 4,
+
+						titleFont: {
+							family: 'Instrument Sans',
+							size: 11,
+							weight: '400'
+						},
+
+						bodyFont: {
+							family: 'Instrument Sans',
+							size: 12,
+							weight: '600'
+						},
 
 						callbacks: {
 							title(items) {
@@ -727,21 +752,23 @@
 				scales: {
 					x: {
 						grid: {
-							display: false
+							display: false,
+							drawTicks: false
 						},
 
 						border: {
-							color: colors.border
+							color: '#C5CCC1'
 						},
 
 						ticks: {
 							color: colors.text,
-							maxTicksLimit: 6,
+							maxTicksLimit: 9,
 							maxRotation: 0,
+							padding: 7,
 
 							font: {
 								family: 'Instrument Sans',
-								size: 10
+								size: 11
 							}
 						}
 					},
@@ -749,21 +776,46 @@
 					y: {
 						beginAtZero: true,
 
+						title: {
+							display: true,
+
+							text: translate(
+								'Lichtstärke (lux)',
+								'Light intensity (lux)',
+								'Intensiteti i dritës (lux)'
+							),
+
+							color: colors.text,
+
+							font: {
+								family: 'Instrument Sans',
+								size: 11,
+								weight: '500'
+							}
+						},
+
 						grid: {
-							color: '#E2E6DC'
+							color: '#E2E6DC',
+							lineWidth: 1,
+							drawTicks: false
 						},
 
 						border: {
-							display: false
+							color: '#C5CCC1'
 						},
 
 						ticks: {
 							color: colors.text,
-							maxTicksLimit: 4,
+							maxTicksLimit: 7,
+							padding: 7,
 
 							font: {
 								family: 'Instrument Sans',
-								size: 10
+								size: 11
+							},
+
+							callback(value) {
+								return formatValue(value, '', 0);
 							}
 						}
 					}
@@ -813,7 +865,12 @@
 			}
 		};
 	}
-
+	function getSensorStatus() {
+	return {
+		label: translate('Unbekannt', 'Unknown', 'E panjohur'),
+		color: '#92988F'
+	};
+	}
 	function activityColor(severity) {
 		if (severity === 'critical') return 'bg-danger';
 		if (severity === 'warning') return 'bg-warning';
@@ -1463,147 +1520,206 @@
 
 			<!-- LICHTINTENSITÄT -->
 
-			<section class="min-w-0 rounded-lg border border-border bg-surface p-3">
+			<section class="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-3">
 
-				<div class="flex items-start justify-between gap-2">
+				<div>
 
-					<div>
+					<h3 class="text-sm font-semibold">
+						{translate(
+							'Lichtstärke (Tagesverlauf)',
+							'Light intensity (daily trend)',
+							'Intensiteti i dritës gjatë ditës'
+						)}
+					</h3>
 
-						<h3 class="text-sm font-semibold">
-							{m.dashboard_light_intensity()}
-						</h3>
-
-						<p class="mt-0.5 text-[10px] text-secondary-text">
-							{translate(
-								'Stündliche Durchschnittswerte',
-								'Hourly averages',
-								'Mesataret për orë'
-							)}
-						</p>
-
-					</div>
-
-					<span class="rounded bg-light-light px-2 py-1 text-[10px] font-medium text-light">
-						lux
-					</span>
+					<p class="mt-0.5 text-[10px] text-secondary-text">
+						{translate(
+							'Durchschnittliche Lichtintensität pro Stunde.',
+							'Average light intensity per hour.',
+							'Intensiteti mesatar i dritës për orë.'
+						)}
+					</p>
 
 				</div>
 
 				{#if lightRows.length > 0}
 
-					<div class="relative mt-3 h-[125px] w-full">
+					<div class="relative mt-3 min-h-[170px] w-full flex-1">
 
 						<canvas
 							use:chartAction={lightConfig(lightRows)}
 							role="img"
 							aria-label={m.dashboard_light_intensity()}
+							class="absolute inset-0"
 						></canvas>
 
 					</div>
 
 				{:else}
 
-					<div class="flex h-[137px] items-center justify-center text-center text-xs text-secondary-text">
+					<div class="flex min-h-[170px] flex-1 items-center justify-center text-center text-xs text-secondary-text">
 						{m.dashboard_no_light_readings()}
 					</div>
 
 				{/if}
 
-				<div class="mt-2 flex items-center justify-between border-t border-border pt-2">
-
-					<p class="text-[10px] text-secondary-text">
-						{m.dashboard_latest_reading()}
-					</p>
-
-					<p class="text-xs font-semibold tabular-nums">
-						{formatValue(data.sensorData?.light, 'lux', 0)}
-					</p>
-
-				</div>
-
 			</section>
 
 			<!-- SENSORÜBERSICHT -->
 
-			<section class="min-w-0 overflow-hidden rounded-lg border border-border bg-surface">
+<section class="min-w-0 rounded-lg border border-border bg-surface p-3">
 
-				<div class="flex items-center justify-between px-3 py-3">
+	<div class="flex items-start justify-between gap-2">
 
-					<h3 class="text-sm font-semibold">
-						{translate(
-							'Sensorübersicht',
-							'Sensor overview',
-							'Pasqyra e sensorëve'
-						)}
-					</h3>
+		<div>
+			<h3 class="text-sm font-semibold">
+				{translate(
+					'Sensorübersicht',
+					'Sensor overview',
+					'Pasqyra e sensorëve'
+				)}
+			</h3>
 
-					<a
-						href="/live-daten"
-						class="text-[11px] font-medium text-primary hover:underline"
-					>
-						{m.alerts_all()} →
-					</a>
+			<p class="mt-0.5 text-[10px] text-secondary-text">
+				{translate(
+					'Neueste Messwerte aller Sensoren.',
+					'Latest readings from all sensors.',
+					'Matjet e fundit nga të gjithë sensorët.'
+				)}
+			</p>
+		</div>
 
-				</div>
+		<a
+			href="/live-daten"
+			class="text-[11px] font-medium text-primary hover:underline"
+		>
+			{m.alerts_all()} →
+		</a>
 
-				<div class="overflow-x-auto">
+	</div>
 
-					<table class="w-full text-left text-[11px]">
+	<div class="mt-3 overflow-x-auto">
 
-						<thead class="border-y border-border bg-surface-muted text-[10px] text-secondary-text">
+		<table class="w-full text-left text-[11px]">
 
-							<tr>
+			<thead class="bg-surface-muted text-[11px] font-medium text-primary-text">
 
-								<th scope="col" class="px-3 py-1.5 font-medium">
-									Sensor
-								</th>
+				<tr>
+					<th scope="col" class="rounded-l-md px-2.5 py-2">
+						Sensor
+					</th>
 
-								<th scope="col" class="px-3 py-1.5 text-right font-medium">
-									{m.dashboard_latest_reading()}
-								</th>
+					<th scope="col" class="px-2.5 py-2 text-right">
+						{translate('Wert', 'Value', 'Vlera')}
+					</th>
 
-							</tr>
+					<th scope="col" class="rounded-r-md px-2.5 py-2 text-right">
+						Status
+					</th>
+				</tr>
 
-						</thead>
+			</thead>
 
-						<tbody class="divide-y divide-divider">
+			<tbody class="divide-y divide-divider">
 
-							{#each sensorRows as sensor}
+				{#each sensorRows as sensor, index}
 
-								<tr class="hover:bg-surface-muted/50">
+					{@const status = getSensorStatus()}
 
-									<td class="px-3 py-1.5">
+					<tr class="transition-colors hover:bg-surface-muted/40">
 
-										<div class="flex items-center gap-2">
+						<!-- SENSOR -->
 
-											<span
-												class="h-1.5 w-1.5 shrink-0 rounded-full"
-												style={`background-color: ${sensor.color}`}
-											></span>
+						<td class="px-2.5 py-2">
 
-											<span class="text-secondary-text">
-												{sensor.label}
-											</span>
+							<div class="flex items-center gap-2.5">
 
-										</div>
+								<svg
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.5"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									class="h-[18px] w-[18px] shrink-0"
+									style={`color: ${sensor.color}`}
+									aria-hidden="true"
+								>
 
-									</td>
+									{#if index === 0 || index === 3}
 
-									<td class="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums">
-										{formatValue(sensor.value, sensor.unit)}
-									</td>
+										<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z" />
+										<path d="M12 9v8" />
 
-								</tr>
+									{:else if index === 1}
 
-							{/each}
+										<path d="M12 3C9 8 5 12 5 15a7 7 0 0 0 14 0c0-3-4-7-7-12Z" />
 
-						</tbody>
+									{:else if index === 2}
 
-					</table>
+										<path d="m12 3 9 5-9 5-9-5 9-5Z" />
+										<path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
 
-				</div>
+									{:else if index === 4}
 
-			</section>
+										<circle cx="12" cy="12" r="4" />
+										<path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" />
+
+									{:else}
+
+										<circle cx="12" cy="12" r="9" />
+										<path d="M12 7v5l3 2" />
+
+									{/if}
+
+								</svg>
+
+								<span class="font-medium text-primary-text">
+									{sensor.label}
+								</span>
+
+							</div>
+
+						</td>
+
+						<!-- MESSWERT -->
+
+						<td class="whitespace-nowrap px-2.5 py-2 text-right font-semibold tabular-nums">
+
+							{formatValue(sensor.value, sensor.unit)}
+
+						</td>
+
+						<!-- SENSORSTATUS -->
+
+						<td class="px-2.5 py-2">
+
+							<div class="flex items-center justify-end gap-1.5 whitespace-nowrap">
+
+								<span
+									class="h-1.5 w-1.5 shrink-0 rounded-full"
+									style={`background-color: ${status.color}`}
+								></span>
+
+								<span class="text-[10px] font-medium text-secondary-text">
+									{status.label}
+								</span>
+
+							</div>
+
+						</td>
+
+					</tr>
+
+				{/each}
+
+			</tbody>
+
+		</table>
+
+	</div>
+
+</section>
 
 			<!-- LETZTE AKTIVITÄTEN -->
 
