@@ -1,28 +1,37 @@
 export async function load({ fetch }) {
 	const response = await fetch('/api/v1/telemetry');
-	const telemetry = await response.json();
 
-	if (telemetry.message === 'Keine Sensordaten vorhanden') {
+	if (!response.ok) {
 		return {
-			sensorData: {
-				temperature: null,
-				humidity: null,
-				soilMoisture: null,
-				soilTemperature: null,
-				light: null,
-				measuredAt: null
-			}
+			latest: null,
+			history: [],
+			connectionError: response.status !== 404
 		};
 	}
 
+	const latest = await response.json();
+
+	const now = Date.now();
+	const measuredAt = new Date(latest.measured_at).getTime();
+
+	const end = now - measuredAt > 120000 ? measuredAt : now;
+
+	const from = new Date(end - 60 * 60 * 1000).toISOString();
+	const to = new Date(end).toISOString();
+
+	const historyResponse = await fetch(
+		`/api/v1/telemetry?from=${from}&to=${to}`
+	);
+
+	const history = historyResponse.ok
+		? await historyResponse.json()
+		: [];
+
 	return {
-		sensorData: {
-			temperature: telemetry.air_temp_c,
-			humidity: telemetry.air_humidity_pct,
-			soilMoisture: telemetry.soil_moisture_pct,
-			soilTemperature: telemetry.soil_temp_c,
-			light: telemetry.light_lux,
-			measuredAt: telemetry.measured_at
-		}
+		latest,
+		history: history.filter(
+			(row) => row.device_id === latest.device_id
+		),
+		connectionError: !historyResponse.ok
 	};
 }
