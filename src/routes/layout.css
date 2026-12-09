@@ -46,54 +46,60 @@
 
 	/* Hintergründe */
 
-	--color-background: #f2f1ed;
-	--color-surface: #faf9f6;
-	--color-surface-muted: #eae9e3;
+	--color-background: #f0f1eb;
+	--color-surface: #fcfcf9;
+	--color-surface-muted: #e8ebe2;
 	--color-navigation: #202e23;
 
 	/* Textfarben */
 
 	--color-primary-text: #20251f;
-	--color-secondary-text: #68716a;
+	--color-secondary-text: #606b61;
 	--color-navigation-text: #e9ede7;
 
 	/* Rahmen */
 
-	--color-border: #d6d8d0;
-	--color-divider: #e2e3dc;
+	--color-border: #d5dbd0;
+	--color-divider: #e2e6dc;
 
 	/* Akzentfarben */
 
-	--color-primary: #526b46;
-	--color-primary-hover: #425839;
-	--color-sage: #a4b197;
-	--color-accent-light: #e2e7d9;
-	--color-navigation-active: #4c5d40;
+	--color-primary: #46613d;
+	--color-primary-hover: #354d2e;
+	--color-sage: #9cac8c;
+	--color-accent-light: #dfe8d7;
+	--color-navigation-active: #526b46;
 
-	/* Sensorfarben */
+	/* Temperatur */
 
-	--color-temperature: #47634d;
-	--color-temperature-light: #e2e7df;
+	--color-temperature: #3f704d;
+	--color-temperature-light: #dbe9da;
 
-	--color-humidity: #64898b;
-	--color-humidity-light: #e1e9e8;
+	/* Luftfeuchtigkeit */
 
-	--color-soil: #879365;
-	--color-soil-light: #e7e9dc;
+	--color-humidity: #45858c;
+	--color-humidity-light: #dcebed;
 
-	--color-light: #b58b60;
-	--color-light-light: #eee5d9;
+	/* Bodenfeuchtigkeit */
+
+	--color-soil: #75863e;
+	--color-soil-light: #e6ebd1;
+
+	/* Lichtintensität */
+
+	--color-light: #bd8b36;
+	--color-light-light: #f4e8ce;
 
 	/* Systemstatus */
 
-	--color-success: #526b46;
-	--color-success-light: #e2e7d9;
+	--color-success: #4a773e;
+	--color-success-light: #e1ecd9;
 
-	--color-warning: #a47c39;
-	--color-warning-light: #f0e7d3;
+	--color-warning: #a67a2e;
+	--color-warning-light: #f4e9d0;
 
-	--color-danger: #a6534c;
-	--color-danger-light: #f1e1df;
+	--color-danger: #ad5248;
+	--color-danger-light: #f4dfdc;
 
 	--color-inactive: #92988f;
 	--color-inactive-light: #e7e8e3;
