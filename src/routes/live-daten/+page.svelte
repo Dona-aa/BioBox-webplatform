@@ -471,34 +471,276 @@
 	}
 
 	// HILFSLINIE BEIM HOVER
+// HILFSLINIE UND KONTINUIERLICHER HOVER
 
-	const crosshairPlugin = {
-		id: 'liveCrosshair',
+const crosshairPlugin = {
+	id: 'liveCrosshair',
 
-		afterDraw(chart) {
-			const active = chart.tooltip?.getActiveElements();
+	afterEvent(chart, args) {
+		if (chart.config.type !== 'line') return;
 
-			if (!active?.length) return;
+		const event = args.event;
+		const area = chart.chartArea;
 
-			const x = active[0].element.x;
+		if (!area) return;
 
-			const { ctx, chartArea } = chart;
+		const inside =
+			event.type !== 'mouseout' &&
+			event.x >= area.left &&
+			event.x <= area.right &&
+			event.y >= area.top &&
+			event.y <= area.bottom;
 
-			ctx.save();
+		chart.hoverX = inside ? event.x : null;
+
+		args.changed = true;
+	},
+
+	afterDraw(chart) {
+		if (chart.config.type !== 'line') return;
+		if (chart.hoverX == null) return;
+
+		const { ctx, chartArea, scales } = chart;
+
+		const x = chart.hoverX;
+		const time = scales.x.getValueForPixel(x);
+
+		const measurements = [];
+
+		// Werte aller ausgewählten Sensoren bestimmen
+
+		chart.data.datasets.forEach((dataset, index) => {
+			if (!chart.isDatasetVisible(index)) return;
+
+			const values = dataset.data
+				.filter((point) => Number.isFinite(point.x))
+				.sort((a, b) => a.x - b.x);
+
+			if (!values.length) return;
+
+			let value = null;
+			let estimated = false;
+
+			// Exakter Messpunkt
+
+			const exactPoint = values.find(
+				(point) =>
+					Math.abs(point.x - time) < 1 &&
+					hasValue(point.y)
+			);
+
+			if (exactPoint) {
+				value = exactPoint.y;
+			}
+
+			// Zwischen zwei Messpunkten interpolieren
+
+			else {
+				for (let i = 0; i < values.length - 1; i++) {
+					const start = values[i];
+					const end = values[i + 1];
+
+					if (
+						time >= start.x &&
+						time <= end.x &&
+						end.x > start.x &&
+						hasValue(start.y) &&
+						hasValue(end.y)
+					) {
+						const progress =
+							(time - start.x) /
+							(end.x - start.x);
+
+						value =
+							Number(start.y) +
+							progress *
+								(Number(end.y) - Number(start.y));
+
+						estimated = progress > 0 && progress < 1;
+
+						break;
+					}
+				}
+			}
+
+			if (value == null) return;
+
+			const axis = scales[dataset.yAxisID];
+
+			if (!axis) return;
+
+			measurements.push({
+				label: dataset.label,
+				value,
+				unit: dataset.sensorUnit,
+				color: dataset.borderColor,
+				y: axis.getPixelForValue(value),
+				estimated
+			});
+		});
+
+		if (!measurements.length) return;
+
+		ctx.save();
+
+		// Vertikale Hilfslinie
+
+		ctx.beginPath();
+		ctx.setLineDash([4, 4]);
+		ctx.strokeStyle = '#879582';
+		ctx.lineWidth = 1;
+
+		ctx.moveTo(x, chartArea.top);
+		ctx.lineTo(x, chartArea.bottom);
+
+		ctx.stroke();
+		ctx.setLineDash([]);
+
+		// Punkte auf den Sensorlinien
+
+		measurements.forEach((measurement) => {
+			if (
+				measurement.y < chartArea.top ||
+				measurement.y > chartArea.bottom
+			) return;
 
 			ctx.beginPath();
-			ctx.setLineDash([4, 4]);
-			ctx.lineWidth = 1;
-			ctx.strokeStyle = '#879582';
 
-			ctx.moveTo(x, chartArea.top);
-			ctx.lineTo(x, chartArea.bottom);
+			ctx.arc(
+				x,
+				measurement.y,
+				4,
+				0,
+				Math.PI * 2
+			);
 
+			ctx.fillStyle = measurement.color;
+			ctx.fill();
+
+			ctx.strokeStyle = '#FFFFFF';
+			ctx.lineWidth = 1.5;
 			ctx.stroke();
+		});
 
-			ctx.restore();
+		// Tooltip vorbereiten
+
+		const timeText = formatDateTime(time);
+
+		const labels = measurements.map((measurement) => {
+			const value =
+				(measurement.estimated ? '≈ ' : '') +
+				formatValue(
+					measurement.value,
+					measurement.unit,
+					measurement.unit === 'lux' ? 0 : 1
+				);
+
+			return `${measurement.label}: ${value}`;
+		});
+
+		ctx.font = '500 12px "Instrument Sans"';
+
+		const boxWidth = Math.max(
+			180,
+			ctx.measureText(timeText).width + 24,
+			...labels.map(
+				(label) => ctx.measureText(label).width + 40
+			)
+		);
+
+		const boxHeight = 35 + measurements.length * 23;
+
+		// Tooltip rechts oder links vom Cursor anzeigen
+
+		let boxX = x + 14;
+
+		if (boxX + boxWidth > chart.width - 5) {
+			boxX = x - boxWidth - 14;
 		}
-	};
+
+		boxX = Math.max(5, boxX);
+
+		const boxY = Math.max(
+			5,
+			Math.min(
+				chartArea.top + 10,
+				chart.height - boxHeight - 5
+			)
+		);
+
+		// Tooltip-Hintergrund
+
+		ctx.fillStyle = '#263D2D';
+
+		ctx.beginPath();
+
+		ctx.roundRect(
+			boxX,
+			boxY,
+			boxWidth,
+			boxHeight,
+			6
+		);
+
+		ctx.fill();
+
+		// Zeitpunkt
+
+		ctx.textAlign = 'left';
+		ctx.textBaseline = 'middle';
+
+		ctx.fillStyle = '#FFFFFF';
+		ctx.font = '600 12px "Instrument Sans"';
+
+		ctx.fillText(
+			timeText,
+			boxX + 12,
+			boxY + 17
+		);
+
+		// Trennlinie
+
+		ctx.beginPath();
+
+		ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+		ctx.lineWidth = 1;
+
+		ctx.moveTo(boxX + 12, boxY + 30);
+		ctx.lineTo(boxX + boxWidth - 12, boxY + 30);
+
+		ctx.stroke();
+
+		// Sensorwerte
+
+		measurements.forEach((measurement, index) => {
+			const rowY = boxY + 43 + index * 23;
+
+			ctx.beginPath();
+
+			ctx.arc(
+				boxX + 16,
+				rowY,
+				4,
+				0,
+				Math.PI * 2
+			);
+
+			ctx.fillStyle = measurement.color;
+			ctx.fill();
+
+			ctx.fillStyle = '#FFFFFF';
+			ctx.font = '500 12px "Instrument Sans"';
+
+			ctx.fillText(
+				labels[index],
+				boxX + 28,
+				rowY
+			);
+		});
+
+		ctx.restore();
+	}
+};
 
 	// DIAGRAMMKONFIGURATION
 
@@ -658,6 +900,14 @@
 
 				locale: currentLocale(),
 
+				events: [
+					'mousemove',
+					'mouseout',
+					'click',
+					'touchstart',
+					'touchmove'
+				],
+
 				interaction: {
 					mode: 'index',
 					intersect: false
@@ -678,6 +928,8 @@
 					},
 
 					tooltip: {
+						enabled: type === 'bar',
+
 						backgroundColor: '#263D2D',
 
 						titleColor: '#FFFFFF',
