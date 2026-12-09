@@ -11,19 +11,17 @@
 	let history = $state(data.history ?? []);
 	let connectionError = $state(data.connectionError);
 	let currentTime = $state(Date.now());
+	let lastRefresh = $state(Date.now());
 
 	let updating = $state(false);
 	let autoRefresh = $state(true);
 	let period = $state(60);
 	let chartType = $state('line');
-	let multipleSensors = $state(true);
+
+	let multipleSensors = $state(false);
 	let showLimits = $state(false);
 
-	let selectedSensors = $state([
-		'air_temp_c',
-		'air_humidity_pct'
-	]);
-
+	let selectedSensors = $state(['air_temp_c']);
 	let primarySensor = $state('air_temp_c');
 
 	function translate(de, en, sq) {
@@ -39,6 +37,17 @@
 		return getLocale() === 'en' ? 'en-US' : 'de-DE';
 	}
 
+	// OPTIMALBEREICHE
+
+	const optimalRanges = {
+		air_temp_c: { min: 20, max: 28 },
+		air_humidity_pct: { min: 50, max: 70 },
+		soil_moisture_pct: null,
+		soil_temp_c: { min: 18, max: 25 },
+		light_lux: null,
+		dli_est_mol: null
+	};
+
 	// SENSORDEFINITIONEN
 
 	let sensors = $derived([
@@ -50,9 +59,7 @@
 			color: '#3F704D',
 			background: '#DBE9DA',
 			icon: 'temperature',
-			healthKeys: ['bme280'],
-			min: -10,
-			max: 60
+			healthKeys: ['bme280']
 		},
 		{
 			key: 'air_humidity_pct',
@@ -62,9 +69,7 @@
 			color: '#45858C',
 			background: '#DCEBED',
 			icon: 'humidity',
-			healthKeys: ['bme280'],
-			min: 0,
-			max: 100
+			healthKeys: ['bme280']
 		},
 		{
 			key: 'soil_moisture_pct',
@@ -74,9 +79,7 @@
 			color: '#75863E',
 			background: '#E6EBD1',
 			icon: 'soil',
-			healthKeys: ['soil', 'soil_sensor'],
-			min: 0,
-			max: 100
+			healthKeys: ['soil', 'soil_sensor']
 		},
 		{
 			key: 'soil_temp_c',
@@ -86,9 +89,7 @@
 			color: '#A56849',
 			background: '#F0E2D8',
 			icon: 'temperature',
-			healthKeys: ['ds18b20'],
-			min: -10,
-			max: 60
+			healthKeys: ['ds18b20']
 		},
 		{
 			key: 'light_lux',
@@ -98,9 +99,7 @@
 			color: '#BD8B36',
 			background: '#F4E8CE',
 			icon: 'light',
-			healthKeys: ['veml7700', 'light_sensor'],
-			min: 0,
-			max: 200000
+			healthKeys: ['veml7700', 'light_sensor']
 		},
 		{
 			key: 'dli_est_mol',
@@ -110,9 +109,7 @@
 			color: '#647F64',
 			background: '#DFE9DE',
 			icon: 'leaf',
-			healthKeys: ['veml7700', 'light_sensor'],
-			min: 0,
-			max: 80
+			healthKeys: ['veml7700', 'light_sensor']
 		}
 	]);
 
@@ -125,6 +122,10 @@
 		sensors.filter((sensor) =>
 			selectedSensors.includes(sensor.key)
 		)
+	);
+
+	let activeOptimalRange = $derived(
+		optimalRanges[primarySensor] ?? null
 	);
 
 	let measurementAge = $derived(
@@ -146,24 +147,24 @@
 	);
 
 	let visibleHistory = $derived(
-		history.filter((row) => {
-			const time = new Date(row.measured_at).getTime();
+		history
+			.filter((row) => {
+				const time = new Date(row.measured_at).getTime();
 
-			return (
-				time >= chartEnd - period * 60000 &&
-				time <= chartEnd
-			);
-		})
+				return (
+					time >= chartEnd - period * 60000 &&
+					time <= chartEnd
+				);
+			})
+			.sort(
+				(a, b) =>
+					new Date(a.measured_at).getTime() -
+					new Date(b.measured_at).getTime()
+			)
 	);
 
 	let recentMeasurements = $derived(
-		[...visibleHistory]
-			.sort(
-				(a, b) =>
-					new Date(b.measured_at).getTime() -
-					new Date(a.measured_at).getTime()
-			)
-			.slice(0, 8)
+		[...visibleHistory].reverse().slice(0, 8)
 	);
 
 	// FORMATIERUNG
@@ -285,6 +286,14 @@
 		}
 	}
 
+	function toggleAutoRefresh() {
+		autoRefresh = !autoRefresh;
+
+		if (autoRefresh) {
+			updateData();
+		}
+	}
+
 	// SENSORSTATUS
 
 	function getSensorHealth() {
@@ -320,6 +329,7 @@
 
 		if (
 			states.includes('stale') ||
+			states.includes('warning') ||
 			states.includes('uncalibrated')
 		) {
 			return 'warning';
@@ -336,16 +346,14 @@
 		if (status === 'ok') {
 			return {
 				label: 'OK',
-				color: '#4A773E',
-				background: '#E1EBDD'
+				color: '#4A773E'
 			};
 		}
 
 		if (status === 'fault') {
 			return {
 				label: translate('Fehler', 'Error', 'Gabim'),
-				color: '#AD5248',
-				background: '#F4E1DE'
+				color: '#AD5248'
 			};
 		}
 
@@ -356,15 +364,13 @@
 		) {
 			return {
 				label: translate('Warnung', 'Warning', 'Paralajmërim'),
-				color: '#BD8B36',
-				background: '#F4E8CE'
+				color: '#BD8B36'
 			};
 		}
 
 		return {
 			label: translate('Unbekannt', 'Unknown', 'E panjohur'),
-			color: '#92988F',
-			background: '#E8EBE5'
+			color: '#92988F'
 		};
 	}
 
@@ -394,13 +400,15 @@
 
 			const measurement = await response.json();
 
-			latest = measurement;
-
 			const now = Date.now();
 
 			const timestamp = new Date(
 				measurement.measured_at
 			).getTime();
+
+			if (!Number.isFinite(timestamp)) {
+				throw new Error('Invalid measurement timestamp');
+			}
 
 			const end = now - timestamp > 120000
 				? timestamp
@@ -423,11 +431,18 @@
 
 			const rows = await historyResponse.json();
 
+			if (!Array.isArray(rows)) {
+				throw new Error('Invalid measurement history');
+			}
+
+			latest = measurement;
+
 			history = rows.filter(
 				(row) => row.device_id === measurement.device_id
 			);
 
 			connectionError = false;
+			lastRefresh = Date.now();
 
 		} catch (error) {
 			connectionError = true;
@@ -470,277 +485,348 @@
 		};
 	}
 
-	// HILFSLINIE BEIM HOVER
-// HILFSLINIE UND KONTINUIERLICHER HOVER
+	// OPTIMALBEREICH IM DIAGRAMM
 
-const crosshairPlugin = {
-	id: 'liveCrosshair',
+	const optimalRangePlugin = {
+		id: 'optimalRange',
 
-	afterEvent(chart, args) {
-		if (chart.config.type !== 'line') return;
+		beforeDatasetsDraw(chart, args, options) {
+			if (!options.enabled || !options.range) return;
 
-		const event = args.event;
-		const area = chart.chartArea;
+			const { ctx, chartArea, scales } = chart;
 
-		if (!area) return;
-
-		const inside =
-			event.type !== 'mouseout' &&
-			event.x >= area.left &&
-			event.x <= area.right &&
-			event.y >= area.top &&
-			event.y <= area.bottom;
-
-		chart.hoverX = inside ? event.x : null;
-
-		args.changed = true;
-	},
-
-	afterDraw(chart) {
-		if (chart.config.type !== 'line') return;
-		if (chart.hoverX == null) return;
-
-		const { ctx, chartArea, scales } = chart;
-
-		const x = chart.hoverX;
-		const time = scales.x.getValueForPixel(x);
-
-		const measurements = [];
-
-		// Werte aller ausgewählten Sensoren bestimmen
-
-		chart.data.datasets.forEach((dataset, index) => {
-			if (!chart.isDatasetVisible(index)) return;
-
-			const values = dataset.data
-				.filter((point) => Number.isFinite(point.x))
-				.sort((a, b) => a.x - b.x);
-
-			if (!values.length) return;
-
-			let value = null;
-			let estimated = false;
-
-			// Exakter Messpunkt
-
-			const exactPoint = values.find(
-				(point) =>
-					Math.abs(point.x - time) < 1 &&
-					hasValue(point.y)
-			);
-
-			if (exactPoint) {
-				value = exactPoint.y;
-			}
-
-			// Zwischen zwei Messpunkten interpolieren
-
-			else {
-				for (let i = 0; i < values.length - 1; i++) {
-					const start = values[i];
-					const end = values[i + 1];
-
-					if (
-						time >= start.x &&
-						time <= end.x &&
-						end.x > start.x &&
-						hasValue(start.y) &&
-						hasValue(end.y)
-					) {
-						const progress =
-							(time - start.x) /
-							(end.x - start.x);
-
-						value =
-							Number(start.y) +
-							progress *
-								(Number(end.y) - Number(start.y));
-
-						estimated = progress > 0 && progress < 1;
-
-						break;
-					}
-				}
-			}
-
-			if (value == null) return;
-
-			const axis = scales[dataset.yAxisID];
+			const axis = scales[options.axisId];
 
 			if (!axis) return;
 
-			measurements.push({
-				label: dataset.label,
-				value,
-				unit: dataset.sensorUnit,
-				color: dataset.borderColor,
-				y: axis.getPixelForValue(value),
-				estimated
-			});
-		});
+			const range = options.range;
 
-		if (!measurements.length) return;
+			const firstY = axis.getPixelForValue(range.max);
+			const secondY = axis.getPixelForValue(range.min);
 
-		ctx.save();
-
-		// Vertikale Hilfslinie
-
-		ctx.beginPath();
-		ctx.setLineDash([4, 4]);
-		ctx.strokeStyle = '#879582';
-		ctx.lineWidth = 1;
-
-		ctx.moveTo(x, chartArea.top);
-		ctx.lineTo(x, chartArea.bottom);
-
-		ctx.stroke();
-		ctx.setLineDash([]);
-
-		// Punkte auf den Sensorlinien
-
-		measurements.forEach((measurement) => {
-			if (
-				measurement.y < chartArea.top ||
-				measurement.y > chartArea.bottom
-			) return;
-
-			ctx.beginPath();
-
-			ctx.arc(
-				x,
-				measurement.y,
-				4,
-				0,
-				Math.PI * 2
+			const top = Math.max(
+				chartArea.top,
+				Math.min(firstY, secondY)
 			);
 
-			ctx.fillStyle = measurement.color;
-			ctx.fill();
+			const bottom = Math.min(
+				chartArea.bottom,
+				Math.max(firstY, secondY)
+			);
 
-			ctx.strokeStyle = '#FFFFFF';
-			ctx.lineWidth = 1.5;
-			ctx.stroke();
-		});
+			if (bottom <= top) return;
 
-		// Tooltip vorbereiten
+			ctx.save();
 
-		const timeText = formatDateTime(time);
+			// Dezenter grüner Hintergrund
 
-		const labels = measurements.map((measurement) => {
-			const value =
-				(measurement.estimated ? '≈ ' : '') +
-				formatValue(
-					measurement.value,
-					measurement.unit,
-					measurement.unit === 'lux' ? 0 : 1
+			ctx.fillStyle = 'rgba(117, 150, 92, 0.13)';
+
+			ctx.fillRect(
+				chartArea.left,
+				top,
+				chartArea.right - chartArea.left,
+				bottom - top
+			);
+
+			// Grenzen des Optimalbereichs
+
+			ctx.strokeStyle = 'rgba(95, 129, 73, 0.65)';
+			ctx.lineWidth = 1;
+			ctx.setLineDash([5, 4]);
+
+			[firstY, secondY].forEach((y) => {
+				if (
+					y >= chartArea.top &&
+					y <= chartArea.bottom
+				) {
+					ctx.beginPath();
+
+					ctx.moveTo(chartArea.left, y);
+					ctx.lineTo(chartArea.right, y);
+
+					ctx.stroke();
+				}
+			});
+
+			ctx.restore();
+		}
+	};
+
+	// HILFSLINIE UND KONTINUIERLICHER HOVER
+
+	const crosshairPlugin = {
+		id: 'liveCrosshair',
+
+		afterEvent(chart, args) {
+			if (chart.config.type !== 'line') return;
+
+			const event = args.event;
+			const area = chart.chartArea;
+
+			if (!area) return;
+
+			const inside =
+				event.type !== 'mouseout' &&
+				event.x >= area.left &&
+				event.x <= area.right &&
+				event.y >= area.top &&
+				event.y <= area.bottom;
+
+			chart.hoverX = inside ? event.x : null;
+
+			args.changed = true;
+		},
+
+		afterDraw(chart) {
+			if (chart.config.type !== 'line') return;
+			if (chart.hoverX == null) return;
+
+			const { ctx, chartArea, scales } = chart;
+
+			const x = chart.hoverX;
+
+			if (x < chartArea.left || x > chartArea.right) {
+				return;
+			}
+
+			const time = scales.x.getValueForPixel(x);
+
+			const measurements = [];
+
+			chart.data.datasets.forEach((dataset, index) => {
+				if (!chart.isDatasetVisible(index)) return;
+
+				const values = dataset.data
+					.filter((point) => Number.isFinite(point.x))
+					.sort((a, b) => a.x - b.x);
+
+				if (!values.length) return;
+
+				let value = null;
+				let estimated = false;
+
+				// Exakter Messpunkt
+
+				const exactPoint = values.find(
+					(point) =>
+						Math.abs(point.x - time) < 1 &&
+						hasValue(point.y)
 				);
 
-			return `${measurement.label}: ${value}`;
-		});
+				if (exactPoint) {
+					value = exactPoint.y;
+				}
 
-		ctx.font = '500 12px "Instrument Sans"';
+				// Interpolation zwischen Messpunkten
 
-		const boxWidth = Math.max(
-			180,
-			ctx.measureText(timeText).width + 24,
-			...labels.map(
-				(label) => ctx.measureText(label).width + 40
-			)
-		);
+				else {
+					for (let i = 0; i < values.length - 1; i++) {
+						const start = values[i];
+						const end = values[i + 1];
 
-		const boxHeight = 35 + measurements.length * 23;
+						if (
+							time >= start.x &&
+							time <= end.x &&
+							end.x > start.x &&
+							hasValue(start.y) &&
+							hasValue(end.y)
+						) {
+							const progress =
+								(time - start.x) /
+								(end.x - start.x);
 
-		// Tooltip rechts oder links vom Cursor anzeigen
+							value =
+								Number(start.y) +
+								progress *
+									(Number(end.y) - Number(start.y));
 
-		let boxX = x + 14;
+							estimated = progress > 0 && progress < 1;
 
-		if (boxX + boxWidth > chart.width - 5) {
-			boxX = x - boxWidth - 14;
-		}
+							break;
+						}
+					}
+				}
 
-		boxX = Math.max(5, boxX);
+				if (value == null) return;
 
-		const boxY = Math.max(
-			5,
-			Math.min(
-				chartArea.top + 10,
-				chart.height - boxHeight - 5
-			)
-		);
+				const axis = scales[dataset.yAxisID];
 
-		// Tooltip-Hintergrund
+				if (!axis) return;
 
-		ctx.fillStyle = '#263D2D';
+				measurements.push({
+					label: dataset.label,
+					value,
+					unit: dataset.sensorUnit,
+					color: dataset.borderColor,
+					y: axis.getPixelForValue(value),
+					estimated
+				});
+			});
 
-		ctx.beginPath();
+			if (!measurements.length) return;
 
-		ctx.roundRect(
-			boxX,
-			boxY,
-			boxWidth,
-			boxHeight,
-			6
-		);
+			ctx.save();
 
-		ctx.fill();
+			// Vertikale Hilfslinie
 
-		// Zeitpunkt
+			ctx.beginPath();
+			ctx.setLineDash([4, 4]);
+			ctx.strokeStyle = '#879582';
+			ctx.lineWidth = 1;
 
-		ctx.textAlign = 'left';
-		ctx.textBaseline = 'middle';
+			ctx.moveTo(x, chartArea.top);
+			ctx.lineTo(x, chartArea.bottom);
 
-		ctx.fillStyle = '#FFFFFF';
-		ctx.font = '600 12px "Instrument Sans"';
+			ctx.stroke();
+			ctx.setLineDash([]);
 
-		ctx.fillText(
-			timeText,
-			boxX + 12,
-			boxY + 17
-		);
+			// Markierte Messwerte
 
-		// Trennlinie
+			measurements.forEach((measurement) => {
+				if (
+					measurement.y < chartArea.top ||
+					measurement.y > chartArea.bottom
+				) return;
 
-		ctx.beginPath();
+				ctx.beginPath();
 
-		ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-		ctx.lineWidth = 1;
+				ctx.arc(
+					x,
+					measurement.y,
+					4,
+					0,
+					Math.PI * 2
+				);
 
-		ctx.moveTo(boxX + 12, boxY + 30);
-		ctx.lineTo(boxX + boxWidth - 12, boxY + 30);
+				ctx.fillStyle = measurement.color;
+				ctx.fill();
 
-		ctx.stroke();
+				ctx.strokeStyle = '#FFFFFF';
+				ctx.lineWidth = 1.5;
+				ctx.stroke();
+			});
 
-		// Sensorwerte
+			// Tooltip
 
-		measurements.forEach((measurement, index) => {
-			const rowY = boxY + 43 + index * 23;
+			const timeText = formatDateTime(time);
+
+			const labels = measurements.map((measurement) => {
+				const value =
+					(measurement.estimated ? '≈ ' : '') +
+					formatValue(
+						measurement.value,
+						measurement.unit,
+						measurement.unit === 'lux' ? 0 : 1
+					);
+
+				return `${measurement.label}: ${value}`;
+			});
+
+			ctx.font = '500 12px "Instrument Sans"';
+
+			const boxWidth = Math.min(
+				chart.width - 10,
+				Math.max(
+					180,
+					ctx.measureText(timeText).width + 24,
+					...labels.map(
+						(label) => ctx.measureText(label).width + 40
+					)
+				)
+			);
+
+			const boxHeight = 35 + measurements.length * 23;
+
+			let boxX = x + 14;
+
+			if (boxX + boxWidth > chart.width - 5) {
+				boxX = x - boxWidth - 14;
+			}
+
+			boxX = Math.max(
+				5,
+				Math.min(boxX, chart.width - boxWidth - 5)
+			);
+
+			const boxY = Math.max(
+				5,
+				Math.min(
+					chartArea.top + 10,
+					chart.height - boxHeight - 5
+				)
+			);
+
+			ctx.fillStyle = '#263D2D';
 
 			ctx.beginPath();
 
-			ctx.arc(
-				boxX + 16,
-				rowY,
-				4,
-				0,
-				Math.PI * 2
+			ctx.roundRect(
+				boxX,
+				boxY,
+				boxWidth,
+				boxHeight,
+				6
 			);
 
-			ctx.fillStyle = measurement.color;
 			ctx.fill();
 
+			ctx.textAlign = 'left';
+			ctx.textBaseline = 'middle';
+
 			ctx.fillStyle = '#FFFFFF';
-			ctx.font = '500 12px "Instrument Sans"';
+			ctx.font = '600 12px "Instrument Sans"';
 
 			ctx.fillText(
-				labels[index],
-				boxX + 28,
-				rowY
+				timeText,
+				boxX + 12,
+				boxY + 17
 			);
-		});
 
-		ctx.restore();
-	}
-};
+			// Trennlinie
+
+			ctx.beginPath();
+
+			ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+			ctx.lineWidth = 1;
+
+			ctx.moveTo(boxX + 12, boxY + 30);
+			ctx.lineTo(boxX + boxWidth - 12, boxY + 30);
+
+			ctx.stroke();
+
+			// Sensorwerte
+
+			measurements.forEach((measurement, index) => {
+				const rowY = boxY + 43 + index * 23;
+
+				ctx.beginPath();
+
+				ctx.arc(
+					boxX + 16,
+					rowY,
+					4,
+					0,
+					Math.PI * 2
+				);
+
+				ctx.fillStyle = measurement.color;
+				ctx.fill();
+
+				ctx.fillStyle = '#FFFFFF';
+				ctx.font = '500 12px "Instrument Sans"';
+
+				ctx.fillText(
+					labels[index],
+					boxX + 28,
+					rowY,
+					boxWidth - 40
+				);
+			});
+
+			ctx.restore();
+		}
+	};
 
 	// DIAGRAMMKONFIGURATION
 
@@ -750,11 +836,24 @@ const crosshairPlugin = {
 		type,
 		minutes,
 		end,
-		displayLimits
+		displayLimits,
+		primary
 	) {
 		const units = [...new Set(
 			metrics.map((sensor) => sensor.unit)
 		)];
+
+		const selectedMetric = metrics.find(
+			(sensor) => sensor.key === primary
+		);
+
+		const optimalRange = displayLimits
+			? optimalRanges[primary]
+			: null;
+
+		const optimalAxis = selectedMetric
+			? `axis${units.indexOf(selectedMetric.unit)}`
+			: null;
 
 		const datasets = metrics.map((sensor) => {
 			const axis = `axis${units.indexOf(sensor.unit)}`;
@@ -778,16 +877,14 @@ const crosshairPlugin = {
 						? `${sensor.color}12`
 						: `${sensor.color}CC`,
 
-				borderWidth: type === 'line' ? 2 : 0,
+				borderWidth: type === 'line' ? 1.6 : 0,
 
-				fill: type === 'line',
+				fill: type === 'line' && metrics.length === 1,
 
 				tension: 0,
 
 				pointRadius: rows.length === 1 ? 3 : 0,
-				pointHoverRadius: 4,
-				pointHoverBorderWidth: 2,
-				pointHoverBorderColor: '#FCFCF9',
+				pointHoverRadius: 0,
 
 				borderRadius: type === 'bar' ? 2 : 0,
 
@@ -807,7 +904,7 @@ const crosshairPlugin = {
 				max: end,
 
 				grid: {
-					color: '#E7EAE3',
+					display: false,
 					drawTicks: false
 				},
 
@@ -838,21 +935,31 @@ const crosshairPlugin = {
 				(sensor) => sensor.unit === unit
 			);
 
-			scales[`axis${index}`] = {
+			const axisColor = unitSensors.length === 1
+				? unitSensors[0].color
+				: '#606B61';
+
+			const axisId = `axis${index}`;
+
+			const range = optimalAxis === axisId
+				? optimalRange
+				: null;
+
+			scales[axisId] = {
 				type: 'linear',
+
+				axis: 'y',
 
 				position: index === 0 ? 'left' : 'right',
 
 				grace: '8%',
 
-				...(displayLimits
+				beginAtZero: type === 'bar',
+
+				...(range
 					? {
-						min: Math.min(
-							...unitSensors.map((sensor) => sensor.min)
-						),
-						max: Math.max(
-							...unitSensors.map((sensor) => sensor.max)
-						)
+						suggestedMin: range.min,
+						suggestedMax: range.max
 					}
 					: {}),
 
@@ -867,7 +974,7 @@ const crosshairPlugin = {
 				},
 
 				ticks: {
-					color: '#606B61',
+					color: axisColor,
 					maxTicksLimit: 6,
 					padding: 8,
 
@@ -877,7 +984,11 @@ const crosshairPlugin = {
 					},
 
 					callback(value) {
-						return formatValue(value, unit);
+						return formatValue(
+							value,
+							unit,
+							unit === 'lux' ? 0 : 1
+						);
 					}
 				}
 			};
@@ -890,7 +1001,10 @@ const crosshairPlugin = {
 				datasets
 			},
 
-			plugins: [crosshairPlugin],
+			plugins: [
+				optimalRangePlugin,
+				crosshairPlugin
+			],
 
 			options: {
 				responsive: true,
@@ -925,6 +1039,12 @@ const crosshairPlugin = {
 				plugins: {
 					legend: {
 						display: false
+					},
+
+					optimalRange: {
+						enabled: displayLimits,
+						range: optimalRange,
+						axisId: optimalAxis
 					},
 
 					tooltip: {
@@ -985,10 +1105,10 @@ const crosshairPlugin = {
 		currentTime = Date.now();
 
 		const interval = setInterval(() => {
+			currentTime = Date.now();
+
 			if (autoRefresh) {
 				updateData();
-			} else {
-				currentTime = Date.now();
 			}
 		}, 5000);
 
@@ -1126,8 +1246,6 @@ const crosshairPlugin = {
 
 			<div class="flex flex-wrap items-center gap-3 text-[11px]">
 
-				<!-- DATENSTATUS -->
-
 				<div class="flex items-center gap-2">
 
 					<span
@@ -1188,76 +1306,102 @@ const crosshairPlugin = {
 
 				<!-- AUTO UPDATE -->
 
-				<div class="flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1">
+				<div class="flex items-center gap-2">
 
-					<button
-						type="button"
-						onclick={updateData}
-						disabled={updating}
-						class="flex h-7 w-7 items-center justify-center rounded text-primary transition-colors hover:bg-accent-light disabled:opacity-50"
-						aria-label={translate(
-							'Aktualisieren',
-							'Refresh',
-							'Përditëso'
-						)}
-					>
+					<span class="whitespace-nowrap text-[11px] font-medium text-secondary-text">
 
-						<svg
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.5"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							class={`h-4 w-4 ${updating ? 'animate-spin' : ''}`}
-							aria-hidden="true"
-						>
-							<path d="M20 7v5h-5M4 17v-5h5" />
-							<path d="M5 9a8 8 0 0 1 13-4l2 3M19 15a8 8 0 0 1-13 4l-2-3" />
-						</svg>
+						{autoRefresh
+							? translate('Auto · 5 s', 'Auto · 5 s', 'Auto · 5 s')
+							: translate('Pausiert', 'Paused', 'Në pauzë')}
 
-					</button>
+					</span>
 
-					<div class="relative flex items-center">
+					<div class="flex items-center overflow-hidden rounded-md border border-border bg-surface">
 
-						<select
-							bind:value={autoRefresh}
-							class="cursor-pointer appearance-none rounded border-0 bg-transparent py-1 pl-1 pr-6 text-[11px] font-medium text-primary-text focus-visible:outline-2 focus-visible:outline-primary"
-							aria-label="Auto-Update"
+						<!-- MANUELLE AKTUALISIERUNG -->
+
+						<button
+							type="button"
+							onclick={updateData}
+							disabled={updating}
+							class="flex h-8 w-9 items-center justify-center text-primary transition-colors hover:bg-accent-light disabled:opacity-50"
+							aria-label={translate(
+								'Aktualisieren',
+								'Refresh',
+								'Përditëso'
+							)}
+							title={translate(
+								'Jetzt aktualisieren',
+								'Refresh now',
+								'Përditëso tani'
+							)}
 						>
 
-							<option value={true}>
+							<svg
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.6"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								class={`h-4 w-4 ${updating ? 'animate-spin' : ''}`}
+								aria-hidden="true"
+							>
 
-								{translate(
-									'Alle 5 s',
-									'Every 5 s',
-									'Çdo 5 s'
+								<path d="M20 7v5h-5M4 17v-5h5" />
+								<path d="M5 9a8 8 0 0 1 13-4l2 3M19 15a8 8 0 0 1-13 4l-2-3" />
+
+							</svg>
+
+						</button>
+
+						<!-- PAUSE / PLAY -->
+
+						<button
+							type="button"
+							onclick={toggleAutoRefresh}
+							aria-pressed={autoRefresh}
+							aria-label={autoRefresh
+								? translate(
+									'Automatische Aktualisierung pausieren',
+									'Pause automatic refresh',
+									'Ndalo përditësimin automatik'
+								)
+								: translate(
+									'Automatische Aktualisierung fortsetzen',
+									'Resume automatic refresh',
+									'Vazhdo përditësimin automatik'
 								)}
-
-							</option>
-
-							<option value={false}>
-
-								{translate(
-									'Pausiert',
-									'Paused',
-									'Në pauzë'
-								)}
-
-							</option>
-
-						</select>
-
-						<svg
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.5"
-							class="pointer-events-none absolute right-1 h-3.5 w-3.5 text-secondary-text"
-							aria-hidden="true"
+							title={autoRefresh
+								? translate('Pausieren', 'Pause', 'Ndalo')
+								: translate('Fortsetzen', 'Resume', 'Vazhdo')}
+							class="flex h-8 w-9 items-center justify-center border-l border-border text-primary transition-colors hover:bg-accent-light"
 						>
-							<path d="m6 9 6 6 6-6" />
-						</svg>
+
+							<svg
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.7"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								class="h-4 w-4"
+								aria-hidden="true"
+							>
+
+								{#if autoRefresh}
+
+									<path d="M9 5v14M15 5v14" />
+
+								{:else}
+
+									<path d="m9 5 11 7-11 7Z" />
+
+								{/if}
+
+							</svg>
+
+						</button>
 
 					</div>
 
@@ -1299,11 +1443,7 @@ const crosshairPlugin = {
 
 				<h2 class="mb-4 text-[17px] font-semibold tracking-tight">
 
-					{translate(
-						'Sensoren',
-						'Sensors',
-						'Sensorët'
-					)}
+					{translate('Sensoren', 'Sensors', 'Sensorët')}
 
 				</h2>
 
@@ -1371,11 +1511,7 @@ const crosshairPlugin = {
 
 					<h3 class="mb-3 text-xs font-semibold">
 
-						{translate(
-							'Zeitraum',
-							'Time range',
-							'Periudha'
-						)}
+						{translate('Zeitraum', 'Time range', 'Periudha')}
 
 					</h3>
 
@@ -1398,7 +1534,7 @@ const crosshairPlugin = {
 						<select
 							value={period}
 							onchange={changePeriod}
-							class="w-full cursor-pointer bg-transparent text-xs outline-none"
+							class="w-full cursor-pointer bg-transparent text-xs"
 							aria-label={translate(
 								'Zeitraum',
 								'Time range',
@@ -1407,19 +1543,43 @@ const crosshairPlugin = {
 						>
 
 							<option value={15}>
-								{translate('Letzte 15 Minuten', 'Last 15 minutes', '15 minutat e fundit')}
+
+								{translate(
+									'Letzte 15 Minuten',
+									'Last 15 minutes',
+									'15 minutat e fundit'
+								)}
+
 							</option>
 
 							<option value={30}>
-								{translate('Letzte 30 Minuten', 'Last 30 minutes', '30 minutat e fundit')}
+
+								{translate(
+									'Letzte 30 Minuten',
+									'Last 30 minutes',
+									'30 minutat e fundit'
+								)}
+
 							</option>
 
 							<option value={60}>
-								{translate('Letzte 60 Minuten', 'Last 60 minutes', '60 minutat e fundit')}
+
+								{translate(
+									'Letzte 60 Minuten',
+									'Last 60 minutes',
+									'60 minutat e fundit'
+								)}
+
 							</option>
 
 							<option value={180}>
-								{translate('Letzte 3 Stunden', 'Last 3 hours', '3 orët e fundit')}
+
+								{translate(
+									'Letzte 3 Stunden',
+									'Last 3 hours',
+									'3 orët e fundit'
+								)}
+
 							</option>
 
 						</select>
@@ -1470,6 +1630,8 @@ const crosshairPlugin = {
 
 					</button>
 
+					<!-- OPTIMALBEREICH -->
+
 					<button
 						type="button"
 						role="switch"
@@ -1499,14 +1661,63 @@ const crosshairPlugin = {
 						<span class="text-[11px]">
 
 							{translate(
-								'Gesamten Messbereich anzeigen',
-								'Show full measurement range',
-								'Shfaq intervalin e plotë të matjes'
+								'Optimalbereich anzeigen',
+								'Show optimal range',
+								'Shfaq intervalin optimal'
 							)}
 
 						</span>
 
 					</button>
+
+					{#if showLimits}
+
+						<div class="rounded-md border border-border bg-surface-muted/50 px-3 py-2.5">
+
+							{#if activeOptimalRange}
+
+								<p class="text-[10px] font-medium text-primary">
+
+									{translate(
+										'Vorläufiger Zielbereich',
+										'Provisional target range',
+										'Intervali paraprak i synuar'
+									)}
+
+								</p>
+
+								<p class="mt-1 text-[11px] text-secondary-text">
+									{activeSensor.label}
+								</p>
+
+								<p class="mt-1 text-xs font-semibold text-primary tabular-nums">
+
+									{formatValue(activeOptimalRange.min)}
+									–
+									{formatValue(
+										activeOptimalRange.max,
+										activeSensor.unit
+									)}
+
+								</p>
+
+							{:else}
+
+								<p class="text-[10px] leading-relaxed text-secondary-text">
+
+									{translate(
+										'Für diesen Sensor ist noch kein Zielbereich definiert.',
+										'No target range has been defined for this sensor yet.',
+										'Për këtë sensor ende nuk është përcaktuar një interval i synuar.'
+									)}
+
+								</p>
+
+							{/if}
+
+						</div>
+
+					{/if}
 
 				</div>
 
@@ -1541,11 +1752,17 @@ const crosshairPlugin = {
 
 								<p class="mt-0.5 text-[11px] text-secondary-text">
 
-									{translate(
-										'Echtzeitverlauf',
-										'Real-time trend',
-										'Ecuria në kohë reale'
-									)}
+									{isLive
+										? translate(
+											'Echtzeitverlauf',
+											'Real-time trend',
+											'Ecuria në kohë reale'
+										)
+										: translate(
+											'Letzter Messwertverlauf',
+											'Latest measurement trend',
+											'Ecuria e fundit e matjeve'
+										)}
 
 								</p>
 
@@ -1665,6 +1882,33 @@ const crosshairPlugin = {
 
 							{/each}
 
+							{#if showLimits && activeOptimalRange}
+
+								<div class="flex items-center gap-2 text-[10px] text-secondary-text">
+
+									<span class="h-3 w-5 rounded-sm border border-[#91A77D] bg-[#E1E9D9]"></span>
+
+									<span>
+
+										{translate(
+											'Zielbereich',
+											'Target range',
+											'Intervali i synuar'
+										)}:
+
+										{formatValue(activeOptimalRange.min)}
+										–
+										{formatValue(
+											activeOptimalRange.max,
+											activeSensor.unit
+										)}
+
+									</span>
+
+								</div>
+
+							{/if}
+
 						</div>
 
 						<!-- LINIE / BALKEN -->
@@ -1728,6 +1972,7 @@ const crosshairPlugin = {
 									stroke="currentColor"
 									stroke-width="1.7"
 									stroke-linecap="round"
+									stroke-linejoin="round"
 									class="h-5 w-5"
 									aria-hidden="true"
 								>
@@ -1757,7 +2002,8 @@ const crosshairPlugin = {
 									chartType,
 									period,
 									chartEnd,
-									showLimits
+									showLimits,
+									primarySensor
 								)}
 								role="img"
 								aria-label={activeSensor.label}
@@ -1872,7 +2118,7 @@ const crosshairPlugin = {
 
 								<tbody>
 
-									{#each recentMeasurements as row, index (row.measured_at)}
+									{#each recentMeasurements as row, index}
 
 										<tr
 											class={`border-b border-divider last:border-0 ${
@@ -2060,7 +2306,7 @@ const crosshairPlugin = {
 							</p>
 
 							<p class="mt-1 text-xs font-medium tabular-nums">
-								{formatTime(currentTime, true)}
+								{formatTime(lastRefresh, true)}
 							</p>
 
 						</div>
