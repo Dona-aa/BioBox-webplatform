@@ -9,26 +9,35 @@
 	let { data } = $props();
 
 	const colors = {
-		temperature: '#47634D',
-		humidity: '#64898B',
-		soil: '#879365',
-		light: '#B58B60',
-		border: '#D6D8D0',
-		text: '#68716A',
-		primary: '#526B46'
+		temperature: '#3F704D',
+		humidity: '#45858C',
+		soil: '#75863E',
+		light: '#BD8B36',
+		border: '#D5DBD0',
+		text: '#606B61',
+		primary: '#46613D'
 	};
+
+	function translate(de, en, sq) {
+		const locale = getLocale();
+
+		if (locale === 'en') return en;
+		if (locale === 'sq') return sq;
+
+		return de;
+	}
 
 	function currentLocale() {
 		return getLocale() === 'en' ? 'en-US' : 'de-DE';
 	}
 
-	function formatValue(value, unit = '') {
+	function formatValue(value, unit = '', digits = 1) {
 		if (value == null || !Number.isFinite(Number(value))) {
 			return '–';
 		}
 
 		const number = Number(value).toLocaleString(currentLocale(), {
-			maximumFractionDigits: 1
+			maximumFractionDigits: digits
 		});
 
 		return unit ? `${number} ${unit}` : number;
@@ -67,6 +76,14 @@
 		return `${formatDate(value)} · ${formatTime(value)}`;
 	}
 
+	function formatChange(value, unit) {
+		if (value == null) return '–';
+
+		const sign = Number(value) > 0 ? '+' : '';
+
+		return `${sign}${formatValue(value, unit)}`;
+	}
+
 	function getMeasurements(key) {
 		return (data.chartHistory ?? [])
 			.filter(
@@ -82,58 +99,27 @@
 			.sort((a, b) => a.x - b.x);
 	}
 
-	function formatChange(value, unit) {
-		if (value == null) return '–';
-
-		const sign = value > 0 ? '+' : '';
-
-		return `${sign}${formatValue(value, unit)}`;
-	}
-
 	function getHealthColor(score) {
 		if (score == null) return '#92988F';
-		if (score >= 75) return '#526B46';
-		if (score >= 50) return '#A47C39';
+		if (score >= 75) return '#4A773E';
+		if (score >= 50) return '#BD8B36';
 
-		return '#A6534C';
+		return '#AD5248';
 	}
 
 	function imageAvailable(path) {
 		return typeof path === 'string' && path.startsWith('/uploads/');
 	}
 
-	function getGreeting() {
-		const language = getLocale();
-		const username = data.username;
+	function isRecent(value) {
+		if (!value) return false;
 
-		if (!username) {
-			return m.dashboard_overview();
-		}
+		const age = Date.now() - new Date(value).getTime();
 
-		if (language === 'en') {
-			return `Welcome back, ${username}.`;
-		}
-
-		if (language === 'sq') {
-			return `Mirë se u riktheve, ${username}.`;
-		}
-
-		return `Willkommen zurück, ${username}.`;
+		return age >= 0 && age < 120000;
 	}
 
-	function getActivityTitle() {
-		if (getLocale() === 'en') return 'Recent activity';
-		if (getLocale() === 'sq') return 'Aktivitetet e fundit';
-
-		return 'Letzte Aktivitäten';
-	}
-
-	function getImageLinkText() {
-		if (getLocale() === 'en') return 'Open plant analysis';
-		if (getLocale() === 'sq') return 'Hap analizën e bimës';
-
-		return 'Pflanzenanalyse öffnen';
-	}
+	// Sensorkarten
 
 	let cards = $derived([
 		{
@@ -143,7 +129,9 @@
 			change: data.sensorChanges?.temperature,
 			unit: '°C',
 			changeUnit: '°C',
-			color: colors.temperature
+			color: colors.temperature,
+			background: '#DBE9DA',
+			digits: 1
 		},
 		{
 			key: 'humidity',
@@ -152,7 +140,9 @@
 			change: data.sensorChanges?.humidity,
 			unit: '%',
 			changeUnit: 'pp',
-			color: colors.humidity
+			color: colors.humidity,
+			background: '#DCEBED',
+			digits: 1
 		},
 		{
 			key: 'soilMoisture',
@@ -161,7 +151,9 @@
 			change: data.sensorChanges?.soilMoisture,
 			unit: '%',
 			changeUnit: 'pp',
-			color: colors.soil
+			color: colors.soil,
+			background: '#E6EBD1',
+			digits: 1
 		},
 		{
 			key: 'light',
@@ -170,35 +162,42 @@
 			change: data.sensorChanges?.light,
 			unit: 'lux',
 			changeUnit: 'lux',
-			color: colors.light
+			color: colors.light,
+			background: '#F4E8CE',
+			digits: 0
 		}
 	]);
 
+	// Pflanzengesundheit
+
 	let healthScore = $derived(
-		data.plantHealth?.health_score == null
+		data.plantHealth?.health_score == null ||
+			!Number.isFinite(Number(data.plantHealth.health_score))
 			? null
 			: Math.max(0, Math.min(100, Number(data.plantHealth.health_score)))
 	);
 
-	let statusAvailable = $derived(
-		Boolean(data.statusData?.reported_at)
-	);
+	// Systemstatus
+
+	let statusFresh = $derived(isRecent(data.statusData?.reported_at));
+	let readingsFresh = $derived(isRecent(data.sensorData?.measuredAt));
 
 	let systemOnline = $derived(
-		statusAvailable &&
-			data.statusData?.heartbeat_ok === true &&
+		statusFresh &&
+			(data.statusData?.heartbeat_ok === true ||
+				data.statusData?.heartbeat_ok === 1) &&
 			!data.statusData?.estop_active &&
-			!['SAFE_MODE', 'BOOT', 'SELFTEST'].includes(data.statusData?.mode) &&
-			Date.now() - new Date(data.statusData.reported_at).getTime() >= 0 &&
-			Date.now() - new Date(data.statusData.reported_at).getTime() < 120000
+			!['SAFE_MODE', 'BOOT', 'SELFTEST'].includes(data.statusData?.mode)
 	);
+
+	// Temperaturverlauf
 
 	let temperatureRows = $derived(getMeasurements('temperature'));
 
 	let temperatureAverage = $derived(
 		temperatureRows.length > 0
 			? temperatureRows.reduce((sum, row) => sum + row.y, 0) /
-					temperatureRows.length
+				temperatureRows.length
 			: null
 	);
 
@@ -216,43 +215,58 @@
 
 	let lightRows = $derived(data.lightHistory ?? []);
 
+	// Sensorübersicht
+
 	let sensorRows = $derived([
 		{
 			label: m.dashboard_air_temperature(),
 			value: data.sensorData?.temperature,
-			unit: '°C'
+			unit: '°C',
+			color: colors.temperature
 		},
 		{
 			label: m.dashboard_humidity(),
 			value: data.sensorData?.humidity,
-			unit: '%'
+			unit: '%',
+			color: colors.humidity
 		},
 		{
 			label: m.dashboard_soil_moisture(),
 			value: data.sensorData?.soilMoisture,
-			unit: '%'
+			unit: '%',
+			color: colors.soil
 		},
 		{
 			label: m.dashboard_soil_temperature(),
 			value: data.sensorData?.soilTemperature,
-			unit: '°C'
+			unit: '°C',
+			color: colors.temperature
 		},
 		{
 			label: m.dashboard_light_level(),
 			value: data.sensorData?.light,
-			unit: 'lux'
+			unit: 'lux',
+			color: colors.light
 		},
 		{
 			label: m.dashboard_dli(),
 			value: data.sensorData?.dli,
-			unit: m.dashboard_dli_unit()
+			unit: m.dashboard_dli_unit(),
+			color: colors.light
 		}
 	]);
+
+	// Komponentenstatus
 
 	let componentRows = $derived([
 		{
 			label: m.dashboard_ventilation(),
 			value: data.statusData?.fan_duty_pct,
+			unit: '%'
+		},
+		{
+			label: translate('Heizung', 'Heating', 'Ngrohja'),
+			value: data.statusData?.heater_duty_pct,
 			unit: '%'
 		},
 		{
@@ -267,7 +281,8 @@
 		}
 	]);
 
-	// Chart.js: Diagramme erstellen und aktualisieren
+	// Chart.js
+
 	function chartAction(canvas, config) {
 		const chart = new Chart(canvas, config);
 
@@ -275,6 +290,7 @@
 			update(newConfig) {
 				chart.data = newConfig.data;
 				chart.options = newConfig.options;
+
 				chart.update('none');
 			},
 
@@ -284,28 +300,268 @@
 		};
 	}
 
-	function sparklineConfig(key, color) {
+	// Temperaturdiagramm
+
+	function temperatureConfig(rows) {
 		return {
 			type: 'line',
 
 			data: {
 				datasets: [
 					{
-						data: getMeasurements(key).slice(-40),
-						borderColor: color,
-						borderWidth: 1.6,
-						pointRadius: 0,
-						tension: 0.15,
-						fill: false
+						label: m.dashboard_air_temperature(),
+						data: rows,
+
+						borderColor: '#49633D',
+						backgroundColor: 'rgba(73, 99, 61, 0.07)',
+
+						borderWidth: 2,
+						tension: 0,
+						fill: true,
+
+						pointRadius: rows.length === 1 ? 3 : 0,
+						pointHoverRadius: 0
 					}
 				]
 			},
+
+			plugins: [
+				{
+					id: 'continuousTemperatureHover',
+
+					afterEvent(chart, args) {
+						const event = args.event;
+						const area = chart.chartArea;
+
+						if (!area) return;
+
+						const inside =
+							event.type !== 'mouseout' &&
+							event.x >= area.left &&
+							event.x <= area.right &&
+							event.y >= area.top &&
+							event.y <= area.bottom;
+
+						chart.hoverX = inside ? event.x : null;
+
+						args.changed = true;
+					},
+
+					afterDraw(chart) {
+						if (chart.hoverX == null) return;
+
+						const { ctx, chartArea, scales } = chart;
+						const values = chart.data.datasets[0].data;
+
+						if (!values.length) return;
+
+						const hoveredTime =
+							scales.x.getValueForPixel(chart.hoverX);
+
+						let time = null;
+						let temperature = null;
+						let estimated = false;
+
+						// Erster Messpunkt
+
+						if (hoveredTime <= values[0].x) {
+							time = values[0].x;
+							temperature = values[0].y;
+						}
+
+						// Letzter Messpunkt
+
+						else if (
+							hoveredTime >= values[values.length - 1].x
+						) {
+							time = values[values.length - 1].x;
+							temperature = values[values.length - 1].y;
+						}
+
+						// Zwischen zwei Messpunkten interpolieren
+
+						else {
+							for (let i = 0; i < values.length - 1; i++) {
+								const start = values[i];
+								const end = values[i + 1];
+
+								if (
+									hoveredTime >= start.x &&
+									hoveredTime <= end.x &&
+									end.x > start.x
+								) {
+									const progress =
+										(hoveredTime - start.x) /
+										(end.x - start.x);
+
+									time = hoveredTime;
+
+									temperature =
+										start.y +
+										progress * (end.y - start.y);
+
+									estimated =
+										progress > 0 && progress < 1;
+
+									break;
+								}
+							}
+						}
+
+						if (temperature == null) return;
+
+						const x = scales.x.getPixelForValue(time);
+						const y = scales.y.getPixelForValue(temperature);
+
+						const timeText = formatTime(time);
+
+						const valueText =
+							(estimated ? '≈ ' : '') +
+							formatValue(temperature, '°C');
+
+						ctx.save();
+
+						// Vertikale Hilfslinie
+
+						ctx.beginPath();
+						ctx.setLineDash([3, 4]);
+						ctx.strokeStyle = '#A3AD9D';
+						ctx.lineWidth = 1;
+
+						ctx.moveTo(x, chartArea.top);
+						ctx.lineTo(x, chartArea.bottom);
+						ctx.stroke();
+
+						ctx.setLineDash([]);
+
+						// Tooltip-Größe
+
+						ctx.font = '500 12px "Instrument Sans"';
+
+						const boxWidth = Math.max(
+							76,
+							ctx.measureText(valueText).width + 20
+						);
+
+						const boxHeight = 38;
+
+						const boxX = Math.max(
+							4,
+							Math.min(
+								x - boxWidth / 2,
+								chart.width - boxWidth - 4
+							)
+						);
+
+						const highestTemperature = values.reduce(
+							(max, row) => Math.max(max, row.y),
+							-Infinity
+						);
+
+						const highestY =
+							scales.y.getPixelForValue(highestTemperature);
+
+						const boxY = Math.max(
+							4,
+							Math.min(
+								y - boxHeight - 12,
+								highestY - boxHeight - 8
+							)
+						);
+
+						// Verbindung zum Messpunkt
+
+						ctx.beginPath();
+						ctx.setLineDash([3, 3]);
+						ctx.strokeStyle = '#A3AD9D';
+
+						ctx.moveTo(
+							Math.max(
+								boxX + 6,
+								Math.min(x, boxX + boxWidth - 6)
+							),
+							boxY + boxHeight
+						);
+
+						ctx.lineTo(x, y);
+						ctx.stroke();
+
+						ctx.setLineDash([]);
+
+						// Tooltip
+
+						ctx.fillStyle = '#46613D';
+
+						ctx.beginPath();
+						ctx.roundRect(
+							boxX,
+							boxY,
+							boxWidth,
+							boxHeight,
+							4
+						);
+						ctx.fill();
+
+						ctx.textAlign = 'center';
+						ctx.textBaseline = 'middle';
+						ctx.fillStyle = '#FFFFFF';
+
+						ctx.font = '400 10px "Instrument Sans"';
+
+						ctx.fillText(
+							timeText,
+							boxX + boxWidth / 2,
+							boxY + 11
+						);
+
+						ctx.font = '600 12px "Instrument Sans"';
+
+						ctx.fillText(
+							valueText,
+							boxX + boxWidth / 2,
+							boxY + 26
+						);
+
+						// Markierter Punkt
+
+						ctx.beginPath();
+						ctx.arc(x, y, 4, 0, Math.PI * 2);
+
+						ctx.fillStyle = '#49633D';
+						ctx.fill();
+
+						ctx.strokeStyle = '#FFFFFF';
+						ctx.lineWidth = 1.5;
+						ctx.stroke();
+
+						ctx.restore();
+					}
+				}
+			],
 
 			options: {
 				responsive: true,
 				maintainAspectRatio: false,
 				animation: false,
 				parsing: false,
+				locale: currentLocale(),
+
+				layout: {
+					padding: {
+						top: 46,
+						right: 10,
+						left: 0,
+						bottom: 0
+					}
+				},
+
+				events: [
+					'mousemove',
+					'mouseout',
+					'click',
+					'touchstart',
+					'touchmove'
+				],
 
 				plugins: {
 					legend: {
@@ -320,84 +576,21 @@
 				scales: {
 					x: {
 						type: 'linear',
-						display: false
-					},
 
-					y: {
-						display: false
-					}
-				}
-			}
-		};
-	}
-
-	function temperatureConfig(rows) {
-		return {
-			type: 'line',
-
-			data: {
-				datasets: [
-					{
-						label: m.dashboard_air_temperature(),
-						data: rows,
-						borderColor: colors.temperature,
-						backgroundColor: 'rgba(71, 99, 77, 0.07)',
-						borderWidth: 2,
-						pointRadius: rows.length === 1 ? 4 : 0,
-						pointHoverRadius: 5,
-						tension: 0.15,
-						fill: true
-					}
-				]
-			},
-
-			options: {
-				responsive: true,
-				maintainAspectRatio: false,
-				animation: false,
-				parsing: false,
-				locale: currentLocale(),
-
-				interaction: {
-					mode: 'nearest',
-					intersect: false
-				},
-
-				plugins: {
-					legend: {
-						display: false
-					},
-
-					tooltip: {
-						backgroundColor: '#202E23',
-						padding: 12,
-
-						callbacks: {
-							title(items) {
-								return formatDateTime(items[0]?.parsed.x);
-							},
-
-							label(context) {
-								return formatValue(context.parsed.y, '°C');
-							}
-						}
-					}
-				},
-
-				scales: {
-					x: {
-						type: 'linear',
 						grid: {
-							display: false
+							display: false,
+							drawTicks: false
 						},
 
 						border: {
-							color: colors.border
+							color: '#C5CCC1'
 						},
 
 						ticks: {
 							color: colors.text,
-							maxTicksLimit: 6,
+							maxTicksLimit: 7,
+							maxRotation: 0,
+							padding: 8,
 
 							font: {
 								family: 'Instrument Sans',
@@ -411,8 +604,30 @@
 					},
 
 					y: {
+						grace: '5%',
+
+						title: {
+							display: true,
+
+							text: translate(
+								'Temperatur (°C)',
+								'Temperature (°C)',
+								'Temperatura (°C)'
+							),
+
+							color: colors.text,
+
+							font: {
+								family: 'Instrument Sans',
+								size: 11,
+								weight: '500'
+							}
+						},
+
 						grid: {
-							color: '#E2E3DC'
+							color: '#E2E6DC',
+							lineWidth: 1,
+							drawTicks: false
 						},
 
 						border: {
@@ -422,6 +637,7 @@
 						ticks: {
 							color: colors.text,
 							maxTicksLimit: 5,
+							padding: 7,
 
 							font: {
 								family: 'Instrument Sans',
@@ -429,7 +645,7 @@
 							},
 
 							callback(value) {
-								return formatValue(value, '°C');
+								return formatValue(value);
 							}
 						}
 					}
@@ -437,6 +653,8 @@
 			}
 		};
 	}
+
+	// Lichtintensität
 
 	function lightConfig(rows) {
 		return {
@@ -449,10 +667,12 @@
 					{
 						label: m.dashboard_light_intensity(),
 						data: rows.map((row) => row.value),
-						backgroundColor: '#A68B6D',
-						hoverBackgroundColor: '#8E7354',
-						borderRadius: 2,
-						maxBarThickness: 24
+
+						backgroundColor: colors.light,
+						hoverBackgroundColor: '#9B7026',
+
+						borderRadius: 3,
+						maxBarThickness: 32
 					}
 				]
 			},
@@ -463,24 +683,42 @@
 				animation: false,
 				locale: currentLocale(),
 
+				layout: {
+					padding: {
+						left: 4,
+						right: 4
+					}
+				},
+
 				plugins: {
 					legend: {
 						display: false
 					},
 
 					tooltip: {
-						backgroundColor: '#202E23',
+						displayColors: false,
+						backgroundColor: '#FCFCF9',
+						borderColor: '#D5DBD0',
+						borderWidth: 1,
+
+						titleColor: '#606B61',
+						bodyColor: '#20251F',
+
 						padding: 10,
 
 						callbacks: {
 							title(items) {
-								const row = rows[items[0].dataIndex];
-
-								return formatDateTime(row?.time);
+								return formatDateTime(
+									rows[items[0]?.dataIndex]?.time
+								);
 							},
 
 							label(context) {
-								return formatValue(context.parsed.y, 'lux');
+								return formatValue(
+									context.parsed.y,
+									'lux',
+									0
+								);
 							}
 						}
 					}
@@ -503,7 +741,7 @@
 
 							font: {
 								family: 'Instrument Sans',
-								size: 11
+								size: 10
 							}
 						}
 					},
@@ -512,7 +750,7 @@
 						beginAtZero: true,
 
 						grid: {
-							color: '#E2E3DC'
+							color: '#E2E6DC'
 						},
 
 						border: {
@@ -521,11 +759,11 @@
 
 						ticks: {
 							color: colors.text,
-							maxTicksLimit: 5,
+							maxTicksLimit: 4,
 
 							font: {
 								family: 'Instrument Sans',
-								size: 11
+								size: 10
 							}
 						}
 					}
@@ -533,6 +771,8 @@
 			}
 		};
 	}
+
+	// Gesundheitsdiagramm
 
 	function healthConfig(score) {
 		const value = score ?? 0;
@@ -547,11 +787,10 @@
 
 						backgroundColor: [
 							getHealthColor(score),
-							'#E5E7DF'
+							'#E2E7DD'
 						],
 
-						borderWidth: 0,
-						hoverOffset: 0
+						borderWidth: 0
 					}
 				]
 			},
@@ -560,7 +799,7 @@
 				responsive: true,
 				maintainAspectRatio: false,
 				animation: false,
-				cutout: '82%',
+				cutout: '79%',
 
 				plugins: {
 					legend: {
@@ -583,6 +822,8 @@
 	}
 
 	onMount(() => {
+		Chart.defaults.font.family = 'Instrument Sans';
+
 		const interval = setInterval(() => {
 			invalidateAll();
 		}, 5000);
@@ -592,63 +833,68 @@
 </script>
 
 <svelte:head>
-	<title>{m.dashboard_overview()} · BioBox</title>
+	<title>Dashboard · BioBox</title>
 </svelte:head>
 
 <div class="min-h-screen bg-background px-6 py-6 font-sans text-primary-text sm:px-9">
 
 	<AppHeader active="dashboard" />
 
-	<main class="mx-auto max-w-[1600px] pb-12 pt-8">
+	<main class="mx-auto max-w-[1600px] pb-3 pt-4">
 
 		<!-- SEITENKOPF -->
-		<div class="mb-7 flex flex-wrap items-end justify-between gap-5">
+
+		<div class="mb-3 flex flex-wrap items-center justify-between gap-3">
 
 			<div>
-				<p class="text-[12px] font-medium text-secondary-text">
-					{m.dashboard_analytics()}
-				</p>
-
-				<h1 class="mt-2 text-[clamp(1.8rem,3vw,2.6rem)] font-semibold tracking-[-0.045em]">
-					{getGreeting()}
+				<h1 class="text-[28px] font-semibold leading-tight tracking-[-0.04em]">
+					Dashboard
 				</h1>
 
-				<p class="mt-1.5 text-sm text-secondary-text">
-					{m.dashboard_intro()}
+				<p class="mt-1 text-xs text-secondary-text">
+					{translate(
+						'Übersicht und Zustand deiner BioBox',
+						'Overview and status of your BioBox',
+						'Pasqyra dhe gjendja e BioBox-it tënd'
+					)}
 				</p>
 			</div>
 
-			<div class="flex flex-wrap items-center gap-3">
+			<div class="flex flex-wrap items-center gap-2">
 
-				<div class="flex items-center gap-3 rounded-md border border-border bg-surface px-4 py-3">
-
+				<div
+					class={`flex items-center gap-2 rounded-md border px-3 py-2 ${
+						systemOnline
+							? 'border-success/20 bg-success-light'
+							: 'border-border bg-surface'
+					}`}
+				>
 					<span
-						class={systemOnline
-							? 'h-2 w-2 rounded-full bg-success'
-							: 'h-2 w-2 rounded-full bg-inactive'}
+						class={`h-2 w-2 rounded-full ${
+							systemOnline ? 'bg-success' : 'bg-inactive'
+						}`}
 					></span>
 
 					<div>
-						<p class="text-[12px] font-semibold">
+						<p class="text-[11px] font-semibold">
 							{systemOnline
 								? m.control_status_active()
 								: m.control_status_unavailable()}
 						</p>
 
-						<p class="mt-1 text-[11px] text-secondary-text">
+						<p class="text-[10px] text-secondary-text">
 							{data.statusData?.device_id ?? 'BioBox'}
 						</p>
 					</div>
-
 				</div>
 
-				<div class="rounded-md border border-border bg-surface px-4 py-3">
+				<div class="rounded-md border border-border bg-surface px-3 py-2">
 
-					<p class="text-[11px] text-secondary-text">
+					<p class="text-[10px] text-secondary-text">
 						{m.dashboard_last_measurement()}
 					</p>
 
-					<p class="mt-1 text-[13px] font-medium tabular-nums">
+					<p class="text-xs font-semibold tabular-nums">
 						{formatDateTime(data.sensorData?.measuredAt)}
 					</p>
 
@@ -659,178 +905,177 @@
 		</div>
 
 		<!-- HISTORISCHE DATEN -->
-		{#if !data.hasRecentData && data.chartHistory?.length > 0}
 
-			<div class="mb-5 flex flex-wrap items-center gap-3 rounded-md border border-border bg-surface-muted px-4 py-3">
+		{#if !readingsFresh && data.sensorData?.measuredAt}
 
-				<span class="h-2 w-2 rounded-full bg-warning"></span>
+			<div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-warning/20 bg-warning-light px-3 py-2">
 
-				<p class="text-[12px] font-semibold">
+				<span class="h-1.5 w-1.5 rounded-full bg-warning"></span>
+
+				<p class="text-[11px] font-semibold text-warning">
 					{m.dashboard_history_title()}
 				</p>
 
-				<p class="text-[12px] text-secondary-text">
-					{m.dashboard_history_hint()}
-					{formatDate(data.chartEnd - 86400000)}
-					–
-					{formatDate(data.chartEnd)}
+				<p class="text-[11px] text-secondary-text">
+					{translate(
+						'Es werden die zuletzt verfügbaren Messwerte angezeigt.',
+						'The latest available measurements are displayed.',
+						'Shfaqen matjet e fundit të disponueshme.'
+					)}
 				</p>
+
+				<span class="ml-auto text-[10px] text-secondary-text">
+					{formatDateTime(data.sensorData.measuredAt)}
+				</span>
 
 			</div>
 
 		{/if}
 
-		<!-- AKTUELLE WARNUNG -->
+		<!-- WARNUNGEN -->
+
 		{#if data.latestAlert}
 
-			<div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/25 bg-warning-light px-4 py-3">
+			<a
+				href="/warnungen"
+				class="mb-3 flex items-center justify-between gap-3 rounded-md border border-danger/20 bg-danger-light px-3 py-2 text-[11px] text-danger"
+			>
 
-				<div class="flex items-center gap-3">
+				<span class="font-medium">
+					{data.latestAlert.message}
+				</span>
 
-					<svg
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.7"
-						class="h-5 w-5 shrink-0 text-warning"
-						aria-hidden="true"
-					>
-						<path d="m12 3 10 18H2L12 3Z" />
-						<path d="M12 9v5M12 17h.01" />
-					</svg>
+				<span class="shrink-0 font-semibold">
+					{m.header_alerts()} →
+				</span>
 
-					<p class="text-[13px]">
-						{data.latestAlert.message}
-					</p>
-
-				</div>
-
-				<a href="/warnungen" class="text-xs font-semibold text-warning hover:underline">
-					{m.alerts_title()} →
-				</a>
-
-			</div>
+			</a>
 
 		{/if}
 
 		<!-- MESSWERTE -->
-		<div class="mb-3 flex items-center justify-between">
 
-			<h2 class="text-[15px] font-semibold">
-				{m.dashboard_readings()}
+		<div class="mb-2 flex items-center justify-between">
+
+			<h2 class="text-xs font-semibold">
+				{readingsFresh
+					? m.dashboard_readings()
+					: translate(
+						'Letzte Messwerte',
+						'Latest measurements',
+						'Matjet e fundit'
+					)}
 			</h2>
 
-			<a href="/live-daten" class="text-xs font-medium text-primary hover:underline">
+			<a
+				href="/live-daten"
+				class="text-[11px] font-medium text-primary hover:underline"
+			>
 				{m.dashboard_all_readings()} →
 			</a>
 
 		</div>
 
-		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
 
 			{#each cards as card}
 
-				<section class="min-w-0 rounded-lg border border-border bg-surface p-5">
+				<section class="flex min-w-0 items-center gap-3.5 rounded-lg border border-border bg-surface px-4 py-3.5">
 
-					<div class="flex items-center justify-between gap-3">
+					<!-- SENSOR ICON -->
 
-						<p class="text-[13px] font-medium text-secondary-text">
+					<div
+						class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md"
+						style={`background-color: ${card.background}; color: ${card.color}`}
+					>
+
+						<svg
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.4"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							class="h-6 w-6"
+							aria-hidden="true"
+						>
+
+							{#if card.key === 'temperature'}
+
+								<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z" />
+								<path d="M12 9v8" />
+
+							{:else if card.key === 'humidity'}
+
+								<path d="M12 3C9 8 5 12 5 15a7 7 0 0 0 14 0c0-3-4-7-7-12Z" />
+
+							{:else if card.key === 'soilMoisture'}
+
+								<path d="m12 3 9 5-9 5-9-5 9-5Z" />
+								<path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
+
+							{:else}
+
+								<circle cx="12" cy="12" r="4" />
+								<path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" />
+
+							{/if}
+
+						</svg>
+
+					</div>
+
+					<!-- SENSOR INFORMATION -->
+
+					<div class="min-w-0 flex-1">
+
+						<p class="text-[12px] font-medium text-secondary-text">
 							{card.title}
 						</p>
 
-						<div
-							class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md"
-							style={`background-color: ${card.color}15; color: ${card.color}`}
-						>
+						<div class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
 
-							<svg
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.5"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								class="h-[19px] w-[19px]"
-								aria-hidden="true"
-							>
+							<div class="flex items-baseline gap-1 whitespace-nowrap">
 
-								{#if card.key === 'temperature'}
+								<span class="text-[25px] font-semibold leading-none tracking-[-0.035em] tabular-nums">
+									{formatValue(card.value, '', card.digits)}
+								</span>
 
-									<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z" />
-									<path d="M12 9v8" />
+								{#if card.value != null}
 
-								{:else if card.key === 'humidity'}
-
-									<path d="M12 3C9 8 5 12 5 15a7 7 0 0 0 14 0c0-3-4-7-7-12Z" />
-									<path d="M8 15a4 4 0 0 0 4 4" />
-
-								{:else if card.key === 'soilMoisture'}
-
-									<path d="M12 21v-9M12 15C5 15 4 10 4 6c5 0 8 3 8 9Z" />
-									<path d="M12 12c0-5 3-8 8-8 0 5-3 8-8 8Z" />
-
-								{:else}
-
-									<circle cx="12" cy="12" r="4" />
-									<path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" />
+									<span class="text-[13px] font-medium text-secondary-text">
+										{card.unit}
+									</span>
 
 								{/if}
 
-							</svg>
-
-						</div>
-
-					</div>
-
-					<div class="mt-4 flex flex-wrap items-baseline gap-1.5">
-
-						<span class="text-[34px] font-semibold leading-none tracking-[-0.045em] tabular-nums">
-							{formatValue(card.value)}
-						</span>
-
-						{#if card.value != null}
-
-							<span class="text-[15px] font-medium text-secondary-text">
-								{card.unit}
-							</span>
-
-						{/if}
-
-					</div>
-
-					<div class="mt-5 flex min-h-[42px] items-end justify-between gap-3">
-
-						<div class="shrink-0">
-
-							<p class="text-[12px] font-semibold tabular-nums" style={`color: ${card.color}`}>
-
-								{#if card.change > 0}
-									↗
-								{:else if card.change < 0}
-									↘
-								{/if}
-
-								{formatChange(card.change, card.changeUnit)}
-
-							</p>
-
-							<p class="mt-1 text-[10px] text-secondary-text">
-								{m.dashboard_latest_reading()}
-							</p>
-
-						</div>
-
-						{#if getMeasurements(card.key).length > 0}
-
-							<div class="h-[38px] min-w-0 w-[105px]">
-								<canvas
-									use:chartAction={sparklineConfig(card.key, card.color)}
-									role="img"
-									aria-label={card.title}
-								></canvas>
 							</div>
 
-						{/if}
+							{#if card.change != null}
+
+								<span
+									class="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-medium tabular-nums"
+									style={`color: ${card.color}`}
+									title={translate(
+										'Zur vorherigen Messung',
+										'Since previous reading',
+										'Nga matja e mëparshme'
+									)}
+								>
+
+									{formatChange(card.change, card.changeUnit)}
+
+									{#if card.change > 0}
+										↑
+									{:else if card.change < 0}
+										↓
+									{/if}
+
+								</span>
+
+							{/if}
+
+						</div>
 
 					</div>
 
@@ -840,62 +1085,80 @@
 
 		</div>
 
-		<!-- ANALYSE -->
-		<div class="mb-3 mt-8 flex flex-wrap items-center justify-between gap-3">
+		<!-- DATENANALYSE -->
 
-			<h2 class="text-[15px] font-semibold">
+		<div class="mb-2 mt-4 flex items-center justify-between">
+
+			<h2 class="text-xs font-semibold">
 				{m.dashboard_analysis()}
 			</h2>
 
-			<p class="text-xs text-secondary-text">
-				{formatDate(data.chartEnd - 86400000)}
-				–
-				{formatDate(data.chartEnd)}
-			</p>
+			{#if data.chartHistory?.length > 0}
+
+				<p class="text-[10px] text-secondary-text">
+					{formatDate(data.chartEnd - 86400000)}
+					–
+					{formatDate(data.chartEnd)}
+				</p>
+
+			{/if}
 
 		</div>
 
-		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr]">
+		<div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.8fr_1fr_1fr]">
 
 			<!-- TEMPERATURVERLAUF -->
-			<section class="min-w-0 rounded-lg border border-border bg-surface p-5 md:col-span-2 xl:col-span-1">
 
-				<div class="flex flex-wrap items-start justify-between gap-3">
+			<section class="min-w-0 rounded-lg border border-border bg-surface p-3 md:col-span-2 xl:col-span-1">
 
-					<div>
-						<h3 class="text-[16px] font-semibold">
-							{m.dashboard_temperature_trend()}
+				<div class="flex flex-wrap items-start justify-between gap-2">
+
+					<div class="min-w-0">
+
+						<h3 class="text-sm font-semibold">
+							{translate(
+								'Temperaturverlauf',
+								'Temperature trend',
+								'Ecuria e temperaturës'
+							)}
 						</h3>
 
-						<p class="mt-1 text-[12px] text-secondary-text">
-							{m.dashboard_temperature_history()}
+						<p class="mt-0.5 text-[10px] text-secondary-text">
+							{translate(
+								'Entwicklung der Umgebungstemperatur',
+								'Air temperature over time',
+								'Ecuria e temperaturës së ambientit'
+							)}
 						</p>
+
 					</div>
 
 					<a
-						href="/verlauf?metric=temperature&period=24h"
-						class="rounded border border-border px-3 py-2 text-[11px] font-medium hover:bg-surface-muted"
+						href="/verlauf"
+						class="flex shrink-0 items-center gap-2 rounded-md border border-border px-3 py-2 text-[11px] font-medium text-primary transition-colors hover:bg-accent-light"
 					>
-						24h →
+						{m.dashboard_open_history()}
+
+						<svg
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.5"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							class="h-4 w-4"
+							aria-hidden="true"
+						>
+							<path d="M5 12h14M12 5l7 7-7 7" />
+						</svg>
+
 					</a>
-
-				</div>
-
-				<div class="mt-5 flex flex-wrap items-baseline gap-2">
-
-					<p class="text-[32px] font-semibold tracking-tight tabular-nums">
-						{formatValue(temperatureAverage, '°C')}
-					</p>
-
-					<span class="text-xs text-secondary-text">
-						{m.dashboard_average()}
-					</span>
 
 				</div>
 
 				{#if temperatureRows.length > 0}
 
-					<div class="mt-5 h-[190px] w-full">
+					<div class="relative mt-2 h-[210px] w-full">
 
 						<canvas
 							use:chartAction={temperatureConfig(temperatureRows)}
@@ -907,42 +1170,62 @@
 
 				{:else}
 
-					<div class="mt-5 flex h-[190px] items-center justify-center text-center text-sm text-secondary-text">
+					<div class="flex h-[218px] items-center justify-center text-center text-xs text-secondary-text">
 						{m.dashboard_no_temperature_data()}
 					</div>
 
 				{/if}
 
-				<div class="mt-5 grid grid-cols-3 divide-x divide-border border-t border-border pt-4">
+				<!-- TEMPERATURSTATISTIK -->
+
+				<div class="mt-2 grid grid-cols-4 divide-x divide-border border-t border-border pt-2.5">
 
 					<div>
-						<p class="text-[11px] text-secondary-text">
+
+						<p class="text-[10px] text-secondary-text">
+							{m.dashboard_average()}
+						</p>
+
+						<p class="mt-0.5 text-xs font-semibold tabular-nums">
+							{formatValue(temperatureAverage, '°C')}
+						</p>
+
+					</div>
+
+					<div class="pl-3">
+
+						<p class="text-[10px] text-secondary-text">
 							{m.dashboard_minimum()}
 						</p>
 
-						<p class="mt-1 text-sm font-semibold tabular-nums">
+						<p class="mt-0.5 text-xs font-semibold tabular-nums">
 							{formatValue(temperatureMinimum, '°C')}
 						</p>
+
 					</div>
 
-					<div class="pl-4">
-						<p class="text-[11px] text-secondary-text">
+					<div class="pl-3">
+
+						<p class="text-[10px] text-secondary-text">
 							{m.dashboard_maximum()}
 						</p>
 
-						<p class="mt-1 text-sm font-semibold tabular-nums">
+						<p class="mt-0.5 text-xs font-semibold tabular-nums">
 							{formatValue(temperatureMaximum, '°C')}
 						</p>
+
 					</div>
 
-					<div class="pl-4">
-						<p class="text-[11px] text-secondary-text">
+					<div class="pl-3">
+
+						<p class="text-[10px] text-secondary-text">
 							{m.dashboard_points()}
 						</p>
 
-						<p class="mt-1 text-sm font-semibold tabular-nums">
+						<p class="mt-0.5 text-xs font-semibold tabular-nums">
 							{temperatureRows.length}
 						</p>
+
 					</div>
 
 				</div>
@@ -950,35 +1233,50 @@
 			</section>
 
 			<!-- PFLANZENGESUNDHEIT -->
-			<section class="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-5">
 
-				<h3 class="text-[16px] font-semibold">
-					{m.plant_health()}
-				</h3>
+			<section class="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-3">
 
-				<p class="mt-1 text-[12px] text-secondary-text">
-					{m.plant_health_result()}
-				</p>
+				<div class="flex items-start justify-between gap-2">
 
-				<div class="flex flex-1 flex-col items-center justify-center py-6">
+					<div>
 
-					<div class="relative h-[150px] w-[150px]">
+						<h3 class="text-sm font-semibold">
+							{m.plant_health()}
+						</h3>
+
+						<p class="mt-0.5 text-[10px] text-secondary-text">
+							{m.plant_health_result()}
+						</p>
+
+					</div>
+
+					<a
+						href="/pflanzenanalyse"
+						class="text-sm text-primary hover:underline"
+						aria-label={m.plant_health()}
+					>
+						→
+					</a>
+
+				</div>
+
+				<div class="my-3 flex flex-1 flex-wrap items-center justify-center gap-3">
+
+					<div class="relative h-[108px] w-[108px] shrink-0">
 
 						<canvas
 							use:chartAction={healthConfig(healthScore)}
 							role="img"
-							aria-label={m.plant_health_score({
-								score: formatValue(healthScore)
-							})}
+							aria-label={m.plant_health()}
 						></canvas>
 
 						<div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
 
-							<span class="text-[36px] font-semibold tracking-tight tabular-nums">
+							<span class="text-[29px] font-semibold leading-none tracking-tight">
 								{formatValue(healthScore)}
 							</span>
 
-							<span class="mt-1 text-[11px] text-secondary-text">
+							<span class="mt-1 text-[10px] text-secondary-text">
 								/ 100
 							</span>
 
@@ -986,18 +1284,71 @@
 
 					</div>
 
+					<div class="min-w-[105px] flex-1 space-y-2">
+
+						<div>
+
+							<p class="text-[10px] text-secondary-text">
+								{m.plant_coverage()}
+							</p>
+
+							<p class="text-xs font-semibold text-primary">
+								{formatValue(
+									data.plantHealth?.canopy_cover_pct,
+									'%'
+								)}
+							</p>
+
+						</div>
+
+						<div>
+
+							<p class="text-[10px] text-secondary-text">
+								{m.plant_yellowing()}
+							</p>
+
+							<p class="text-xs font-semibold text-warning">
+								{formatValue(
+									data.plantHealth?.yellow_fraction_pct,
+									'%'
+								)}
+							</p>
+
+						</div>
+
+						<div>
+
+							<p class="text-[10px] text-secondary-text">
+								{m.plant_leaf_area()}
+							</p>
+
+							<p class="text-xs font-semibold text-primary">
+								{formatValue(
+									data.plantHealth?.leaf_area_cm2,
+									'cm²'
+								)}
+							</p>
+
+						</div>
+
+					</div>
+
+				</div>
+
+				<div class="flex items-center justify-between gap-2 border-t border-border pt-2">
+
 					{#if data.plantHealth?.health_category}
 
-						<p
-							class="mt-4 rounded px-3 py-1 text-xs font-semibold"
-							style={`color: ${getHealthColor(healthScore)}; background-color: ${getHealthColor(healthScore)}15`}
+						<span
+							class="rounded px-2 py-1 text-[10px] font-semibold"
+							style={`color: ${getHealthColor(healthScore)}; background-color: ${getHealthColor(healthScore)}20`}
 						>
 							{data.plantHealth.health_category}
-						</p>
+						</span>
 
 					{:else}
 
-						<p class="mt-4 text-center text-xs text-secondary-text">
+						<p class="text-[10px] text-secondary-text">
 							{m.plant_no_health_rating()}
 						</p>
 
@@ -1005,79 +1356,55 @@
 
 				</div>
 
-				<div class="space-y-3 border-t border-border pt-4">
+				<div class="mt-2 flex items-center justify-between gap-2 text-[10px]">
 
-					<div class="flex items-center justify-between gap-2 text-xs">
+					<span class="text-secondary-text">
+						{m.plant_health_trend()}
+					</span>
 
-						<span class="text-secondary-text">
-							{m.plant_coverage()}
-						</span>
-
-						<span class="font-semibold tabular-nums">
-							{formatValue(data.plantHealth?.canopy_cover_pct, '%')}
-						</span>
-
-					</div>
-
-					<div class="flex items-center justify-between gap-2 text-xs">
-
-						<span class="text-secondary-text">
-							{m.plant_yellowing()}
-						</span>
-
-						<span class="font-semibold tabular-nums">
-							{formatValue(data.plantHealth?.yellow_fraction_pct, '%')}
-						</span>
-
-					</div>
-
-					<div class="flex items-center justify-between gap-2 text-xs">
-
-						<span class="text-secondary-text">
-							{m.plant_health_trend()}
-						</span>
-
-						<span class="font-semibold tabular-nums">
-							{formatChange(data.plantHealth?.health_trend_24h, '')}
-						</span>
-
-					</div>
+					<span class="font-semibold">
+						{formatChange(
+							data.plantHealth?.health_trend_24h,
+							''
+						)}
+					</span>
 
 				</div>
 
 			</section>
 
-			<!-- AKTUELLES PFLANZENBILD -->
-			<section class="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-5">
+			<!-- PFLANZENBILD -->
 
-				<h3 class="text-[16px] font-semibold">
+			<section class="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-3">
+
+				<h3 class="text-sm font-semibold">
 					{m.plant_current_image()}
 				</h3>
 
-				<p class="mt-1 text-[12px] text-secondary-text">
+				<p class="mt-0.5 text-[10px] text-secondary-text">
 					{m.plant_latest_image()}
 				</p>
 
-				<div class="relative mt-5 min-h-[170px] flex-1 overflow-hidden rounded-md border border-border bg-surface-muted">
+				<div class="relative mt-3 h-[145px] overflow-hidden rounded-md border border-border bg-surface-muted">
 
 					{#if imageAvailable(data.latestImage?.file_path)}
 
 						<img
 							src={data.latestImage.file_path}
 							alt={m.plant_image_alt()}
-							class="absolute inset-0 h-full w-full object-cover"
+							class="h-full w-full object-cover"
 						/>
 
 					{:else}
 
-						<div class="flex min-h-[190px] flex-col items-center justify-center gap-3 px-4 text-center">
+						<div class="flex h-full flex-col items-center justify-center gap-2 px-3 text-center">
 
 							<svg
 								viewBox="0 0 24 24"
 								fill="none"
 								stroke="currentColor"
-								stroke-width="1.3"
-								class="h-8 w-8 text-secondary-text"
+								stroke-width="1.4"
+								class="h-7 w-7 text-secondary-text"
 								aria-hidden="true"
 							>
 								<rect x="3" y="3" width="18" height="18" rx="2" />
@@ -1085,7 +1412,7 @@
 								<path d="m3 17 6-6 4 4 3-3 5 5" />
 							</svg>
 
-							<p class="text-xs text-secondary-text">
+							<p class="text-[11px] text-secondary-text">
 								{m.plant_no_image()}
 							</p>
 
@@ -1095,49 +1422,68 @@
 
 				</div>
 
-				<div class="mt-4">
+				<div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px]">
 
-					<p class="text-[11px] text-secondary-text">
+					<span class="text-secondary-text">
 						{m.plant_capture_time()}
-					</p>
+					</span>
 
-					<p class="mt-1 text-xs font-medium tabular-nums">
+					<span class="font-medium tabular-nums">
 						{formatDateTime(data.latestImage?.captured_at)}
-					</p>
+					</span>
 
 				</div>
 
-				<a
-					href="/pflanzenanalyse"
-					class="mt-4 flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2.5 text-xs font-semibold text-primary transition-colors hover:bg-accent-light"
-				>
-					{getImageLinkText()}
-					<span>→</span>
-				</a>
+				<div class="mt-auto pt-3">
+
+					<a
+						href="/pflanzenanalyse"
+						class="flex items-center justify-between rounded-md bg-accent-light px-3 py-2 text-[11px] font-semibold text-primary hover:bg-sage/30"
+					>
+
+						{translate(
+							'Pflanzenanalyse öffnen',
+							'Open plant analysis',
+							'Hap analizën e bimës'
+						)}
+
+						<span>→</span>
+
+					</a>
+
+				</div>
 
 			</section>
 
 		</div>
 
-		<!-- WEITERE ANALYSEN -->
-		<div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+		<!-- UNTERE REIHE -->
+
+		<div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
 
 			<!-- LICHTINTENSITÄT -->
-			<section class="min-w-0 rounded-lg border border-border bg-surface p-5">
 
-				<div class="flex items-start justify-between gap-3">
+			<section class="min-w-0 rounded-lg border border-border bg-surface p-3">
+
+				<div class="flex items-start justify-between gap-2">
 
 					<div>
-						<h3 class="text-[16px] font-semibold">
+
+						<h3 class="text-sm font-semibold">
 							{m.dashboard_light_intensity()}
 						</h3>
 
-						<p class="mt-1 text-[12px] text-secondary-text">
-							{m.dashboard_light_comparison()}
+						<p class="mt-0.5 text-[10px] text-secondary-text">
+							{translate(
+								'Stündliche Durchschnittswerte',
+								'Hourly averages',
+								'Mesataret për orë'
+							)}
 						</p>
+
 					</div>
 
-					<span class="rounded border border-border px-2 py-1 text-[11px] text-secondary-text">
+					<span class="rounded bg-light-light px-2 py-1 text-[10px] font-medium text-light">
 						lux
 					</span>
 
@@ -1145,7 +1491,7 @@
 
 				{#if lightRows.length > 0}
 
-					<div class="mt-6 h-[220px] w-full">
+					<div class="relative mt-3 h-[125px] w-full">
 
 						<canvas
 							use:chartAction={lightConfig(lightRows)}
@@ -1157,20 +1503,20 @@
 
 				{:else}
 
-					<div class="mt-6 flex h-[220px] items-center justify-center text-center text-sm text-secondary-text">
+					<div class="flex h-[137px] items-center justify-center text-center text-xs text-secondary-text">
 						{m.dashboard_no_light_readings()}
 					</div>
 
 				{/if}
 
-				<div class="mt-4 flex items-center justify-between border-t border-border pt-4">
+				<div class="mt-2 flex items-center justify-between border-t border-border pt-2">
 
-					<p class="text-xs text-secondary-text">
+					<p class="text-[10px] text-secondary-text">
 						{m.dashboard_latest_reading()}
 					</p>
 
-					<p class="text-sm font-semibold tabular-nums">
-						{formatValue(data.sensorData?.light, 'lux')}
+					<p class="text-xs font-semibold tabular-nums">
+						{formatValue(data.sensorData?.light, 'lux', 0)}
 					</p>
 
 				</div>
@@ -1178,40 +1524,44 @@
 			</section>
 
 			<!-- SENSORÜBERSICHT -->
+
 			<section class="min-w-0 overflow-hidden rounded-lg border border-border bg-surface">
 
-				<div class="flex items-start justify-between gap-3 px-5 pt-5">
+				<div class="flex items-center justify-between px-3 py-3">
 
-					<div>
-						<h3 class="text-[16px] font-semibold">
-							{m.dashboard_readings()}
-						</h3>
+					<h3 class="text-sm font-semibold">
+						{translate(
+							'Sensorübersicht',
+							'Sensor overview',
+							'Pasqyra e sensorëve'
+						)}
+					</h3>
 
-						<p class="mt-1 text-[12px] text-secondary-text">
-							{m.dashboard_additional_readings()}
-						</p>
-					</div>
-
-					<a href="/live-daten" class="text-xs font-medium text-primary hover:underline">
+					<a
+						href="/live-daten"
+						class="text-[11px] font-medium text-primary hover:underline"
+					>
 						{m.alerts_all()} →
 					</a>
 
 				</div>
 
-				<div class="mt-4 overflow-x-auto">
+				<div class="overflow-x-auto">
 
-					<table class="w-full text-left text-[12px]">
+					<table class="w-full text-left text-[11px]">
 
-						<thead class="border-y border-border bg-surface-muted text-[11px] text-secondary-text">
+						<thead class="border-y border-border bg-surface-muted text-[10px] text-secondary-text">
 
 							<tr>
-								<th scope="col" class="px-5 py-3 font-medium">
-									{m.dashboard_more_sensors()}
+
+								<th scope="col" class="px-3 py-1.5 font-medium">
+									Sensor
 								</th>
 
-								<th scope="col" class="px-5 py-3 text-right font-medium">
-									{m.dashboard_current_reading()}
+								<th scope="col" class="px-3 py-1.5 text-right font-medium">
+									{m.dashboard_latest_reading()}
 								</th>
+
 							</tr>
 
 						</thead>
@@ -1222,11 +1572,24 @@
 
 								<tr class="hover:bg-surface-muted/50">
 
-									<td class="px-5 py-3 text-secondary-text">
-										{sensor.label}
+									<td class="px-3 py-1.5">
+
+										<div class="flex items-center gap-2">
+
+											<span
+												class="h-1.5 w-1.5 shrink-0 rounded-full"
+												style={`background-color: ${sensor.color}`}
+											></span>
+
+											<span class="text-secondary-text">
+												{sensor.label}
+											</span>
+
+										</div>
+
 									</td>
 
-									<td class="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums">
+									<td class="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums">
 										{formatValue(sensor.value, sensor.unit)}
 									</td>
 
@@ -1243,35 +1606,41 @@
 			</section>
 
 			<!-- LETZTE AKTIVITÄTEN -->
-			<section class="min-w-0 rounded-lg border border-border bg-surface p-5 lg:col-span-2 xl:col-span-1">
 
-				<div class="flex items-start justify-between gap-3">
+			<section class="min-w-0 rounded-lg border border-border bg-surface p-3">
 
-					<div>
-						<h3 class="text-[16px] font-semibold">
-							{getActivityTitle()}
-						</h3>
+				<div class="flex items-center justify-between gap-2">
 
-						<p class="mt-1 text-[12px] text-secondary-text">
-							{m.alerts_system_messages()}
-						</p>
-					</div>
+					<h3 class="text-sm font-semibold">
+						{translate(
+							'Letzte Aktivitäten',
+							'Recent activity',
+							'Aktivitetet e fundit'
+						)}
+					</h3>
 
-					<a href="/warnungen" class="text-xs font-medium text-primary hover:underline">
+					<a
+						href="/warnungen"
+						class="text-[11px] font-medium text-primary hover:underline"
+					>
 						{m.alerts_all()} →
 					</a>
 
 				</div>
 
+				<p class="mt-0.5 text-[10px] text-secondary-text">
+					{m.alerts_system_messages()}
+				</p>
+
 				{#if data.activities?.length > 0}
 
-					<div class="mt-4 divide-y divide-divider">
+					<div class="mt-2 max-h-[155px] divide-y divide-divider overflow-y-auto">
 
 						{#each data.activities as activity}
 
-							<div class="flex items-start gap-3 py-4">
+							<div class="flex items-start gap-2 py-2.5">
 
-								<div class="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded bg-surface-muted">
+								<div class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-muted">
 
 									<span
 										class={`h-2 w-2 rounded-full ${activityColor(activity.severity)}`}
@@ -1281,11 +1650,11 @@
 
 								<div class="min-w-0 flex-1">
 
-									<p class="text-[12px] font-medium leading-5">
+									<p class="text-[11px] font-medium leading-4">
 										{activity.message}
 									</p>
 
-									<p class="mt-1 text-[11px] text-secondary-text">
+									<p class="mt-0.5 text-[10px] text-secondary-text">
 										{formatDateTime(activity.created_at)}
 									</p>
 
@@ -1293,7 +1662,7 @@
 
 								{#if activity.is_resolved}
 
-									<span class="rounded bg-success-light px-2 py-1 text-[10px] font-medium text-success">
+									<span class="rounded bg-success-light px-2 py-1 text-[9px] font-medium text-success">
 										{m.alerts_resolved()}
 									</span>
 
@@ -1307,7 +1676,7 @@
 
 				{:else}
 
-					<div class="flex min-h-[240px] items-center justify-center px-4 text-center text-xs text-secondary-text">
+					<div class="flex h-[140px] items-center justify-center text-center text-xs text-secondary-text">
 						{m.alerts_no_messages()}
 					</div>
 
@@ -1318,77 +1687,70 @@
 		</div>
 
 		<!-- KOMPONENTENSTATUS -->
-		<div class="mb-3 mt-8">
 
-			<h2 class="text-[15px] font-semibold">
-				{m.dashboard_system_info()}
-			</h2>
+		<section class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-lg border border-border bg-surface px-3 py-3">
 
-		</div>
+			<div class="shrink-0">
 
-		<section class="rounded-lg border border-border bg-surface p-5">
+				<h3 class="text-xs font-semibold">
+					{m.dashboard_component_status()}
+				</h3>
 
-			<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+				<p class="mt-0.5 text-[10px] text-secondary-text">
 
-				<div>
-					<h3 class="text-[16px] font-semibold">
-						{m.dashboard_component_status()}
-					</h3>
+					{m.dashboard_mode()}:
 
-					<p class="mt-1 text-[12px] text-secondary-text">
-						{m.dashboard_component_distribution()}
-					</p>
-				</div>
+					{statusFresh
+						? data.statusData?.mode ?? m.dashboard_unknown()
+						: m.dashboard_unknown()}
 
-				<div class="rounded border border-border px-3 py-2 text-xs">
-
-					<span class="text-secondary-text">
-						{m.dashboard_mode()}:
-					</span>
-
-					<span class="ml-1 font-semibold">
-						{data.statusData?.mode ?? m.dashboard_unknown()}
-					</span>
-
-				</div>
+				</p>
 
 			</div>
 
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+			<div class="hidden h-7 w-px bg-border lg:block"></div>
+
+			<div class="grid min-w-0 flex-1 grid-cols-2 gap-3 lg:grid-cols-4">
 
 				{#each componentRows as component}
 
-					<div class="rounded-md border border-border bg-background p-4">
+					<div class="flex items-center gap-2">
 
-						<div class="flex items-center justify-between gap-3">
+						<span
+							class={`h-2 w-2 shrink-0 rounded-full ${
+								statusFresh &&
+								component.unit !== 'ms' &&
+								component.value != null &&
+								Number(component.value) > 0
+									? 'bg-success'
+									: 'bg-inactive'
+							}`}
+						></span>
 
-							<p class="text-[13px] font-medium">
+						<div>
+
+							<p class="text-[10px] text-secondary-text">
 								{component.label}
 							</p>
 
-							<span
-								class={component.value != null && Number(component.value) > 0
-									? 'h-2 w-2 rounded-full bg-success'
-									: 'h-2 w-2 rounded-full bg-inactive'}
-							></span>
+							<p class="text-[11px] font-semibold">
+
+								{#if statusFresh}
+
+									{formatValue(
+										component.value,
+										component.unit
+									)}
+
+								{:else}
+
+									{m.dashboard_unknown()}
+
+								{/if}
+
+							</p>
 
 						</div>
-
-						<p class="mt-3 text-xl font-semibold tabular-nums">
-							{formatValue(component.value, component.unit)}
-						</p>
-
-						<p class="mt-2 text-[11px] text-secondary-text">
-
-							{#if component.value == null}
-								{m.dashboard_unknown()}
-							{:else if Number(component.value) > 0}
-								{m.dashboard_active()}
-							{:else}
-								{m.dashboard_inactive()}
-							{/if}
-
-						</p>
 
 					</div>
 
@@ -1396,18 +1758,11 @@
 
 			</div>
 
-		</section>
-
-		<!-- FOOTER -->
-		<div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-[11px] text-secondary-text">
-
-			<p>BioBox</p>
-
-			<p>
+			<p class="text-[10px] text-secondary-text">
 				{m.dashboard_refresh()}
 			</p>
 
-		</div>
+		</section>
 
 	</main>
 
