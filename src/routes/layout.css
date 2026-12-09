@@ -2,6 +2,8 @@
 @plugin '@tailwindcss/forms';
 @plugin '@tailwindcss/typography';
 
+/* Schriftarten */
+
 @font-face {
 	font-family: 'Instrument Sans';
 	src: url('/fonts/InstrumentSans.ttf') format('truetype');
@@ -35,18 +37,79 @@
 }
 
 @theme {
+	/* Typografie */
+
 	--font-sans: 'Instrument Sans', sans-serif;
 	--font-heading: 'Instrument Sans', sans-serif;
 	--font-technical: 'Space Grotesk', sans-serif;
 	--font-hero: 'Sora', sans-serif;
+
+	/* Hintergründe */
+
+	--color-background: #f2f1ed;
+	--color-surface: #faf9f6;
+	--color-surface-muted: #eae9e3;
+	--color-navigation: #202e23;
+
+	/* Textfarben */
+
+	--color-primary-text: #20251f;
+	--color-secondary-text: #68716a;
+	--color-navigation-text: #e9ede7;
+
+	/* Rahmen */
+
+	--color-border: #d6d8d0;
+	--color-divider: #e2e3dc;
+
+	/* Akzentfarben */
+
+	--color-primary: #526b46;
+	--color-primary-hover: #425839;
+	--color-sage: #a4b197;
+	--color-accent-light: #e2e7d9;
+	--color-navigation-active: #4c5d40;
+
+	/* Sensorfarben */
+
+	--color-temperature: #47634d;
+	--color-temperature-light: #e2e7df;
+
+	--color-humidity: #64898b;
+	--color-humidity-light: #e1e9e8;
+
+	--color-soil: #879365;
+	--color-soil-light: #e7e9dc;
+
+	--color-light: #b58b60;
+	--color-light-light: #eee5d9;
+
+	/* Systemstatus */
+
+	--color-success: #526b46;
+	--color-success-light: #e2e7d9;
+
+	--color-warning: #a47c39;
+	--color-warning-light: #f0e7d3;
+
+	--color-danger: #a6534c;
+	--color-danger-light: #f1e1df;
+
+	--color-inactive: #92988f;
+	--color-inactive-light: #e7e8e3;
 }
 
 @layer base {
 	body {
-		@apply font-sans;
+		@apply bg-background font-sans text-primary-text;
 	}
 
-	h1, h2, h3, h4, h5, h6 {
+	h1,
+	h2,
+	h3,
+	h4,
+	h5,
+	h6 {
 		@apply font-heading;
 	}
 }
