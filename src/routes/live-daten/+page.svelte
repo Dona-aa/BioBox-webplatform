@@ -1,52 +1,42 @@
 <script>
 	import { onMount } from 'svelte';
-	import Chart from 'chart.js/auto';
+	import { invalidateAll } from '$app/navigation';
 	import AppHeader from '$lib/components/AppHeader.svelte';
 	import * as m from '$lib/paraglide/messages.js';
 	import { getLocale } from '$lib/paraglide/runtime.js';
 
 	let { data } = $props();
 
-	let latest = $state(data.latest);
-	let history = $state(data.history ?? []);
-	let connectionError = $state(data.connectionError);
 	let currentTime = $state(Date.now());
 	let lastRefresh = $state(Date.now());
-
 	let updating = $state(false);
-	let autoRefresh = $state(true);
-	let period = $state(60);
-	let chartType = $state('line');
 
-	let multipleSensors = $state(false);
-	let showLimits = $state(false);
+	let cameraContainer = $state();
+	let imageError = $state(false);
 
-	let selectedSensors = $state(['air_temp_c']);
-	let primarySensor = $state('air_temp_c');
+	let latest = $derived(data.latest);
+	let status = $derived(data.status);
+	let camera = $derived(data.camera);
+
+	let refreshAge = $derived(
+		Math.max(0, Math.floor((currentTime - lastRefresh) / 1000))
+	);
+
+	const dliTarget = null;
 
 	function translate(de, en, sq) {
-		const locale = getLocale();
-
-		if (locale === 'en') return en;
-		if (locale === 'sq') return sq;
+		if (getLocale() === 'en') return en;
+		if (getLocale() === 'sq') return sq;
 
 		return de;
 	}
 
-	function currentLocale() {
-		return getLocale() === 'en' ? 'en-US' : 'de-DE';
+	function locale() {
+		if (getLocale() === 'en') return 'en-GB';
+		if (getLocale() === 'sq') return 'sq-AL';
+
+		return 'de-DE';
 	}
-
-	// OPTIMALBEREICHE
-
-	const optimalRanges = {
-		air_temp_c: { min: 20, max: 28 },
-		air_humidity_pct: { min: 50, max: 70 },
-		soil_moisture_pct: null,
-		soil_temp_c: { min: 18, max: 25 },
-		light_lux: null,
-		dli_est_mol: null
-	};
 
 	// SENSORDEFINITIONEN
 
@@ -54,158 +44,87 @@
 		{
 			key: 'air_temp_c',
 			label: m.dashboard_air_temperature(),
-			short: translate('Lufttemp.', 'Air temp.', 'Temp. e ajrit'),
 			unit: '°C',
+			icon: 'temperature',
 			color: '#3F704D',
 			background: '#DBE9DA',
-			icon: 'temperature',
+			range: [20, 28],
+			scale: [0, 40],
 			healthKeys: ['bme280']
 		},
 		{
 			key: 'air_humidity_pct',
 			label: m.dashboard_humidity(),
-			short: translate('Luftfeuchte', 'Humidity', 'Lagështia'),
 			unit: '%',
+			icon: 'humidity',
 			color: '#45858C',
 			background: '#DCEBED',
-			icon: 'humidity',
+			range: [50, 70],
+			scale: [0, 100],
 			healthKeys: ['bme280']
 		},
 		{
 			key: 'soil_moisture_pct',
 			label: m.dashboard_soil_moisture(),
-			short: translate('Bodenfeuchte', 'Soil moisture', 'Lagështia e tokës'),
 			unit: '%',
+			icon: 'soil',
 			color: '#75863E',
 			background: '#E6EBD1',
-			icon: 'soil',
+			range: null,
+			scale: [0, 100],
 			healthKeys: ['soil', 'soil_sensor']
 		},
 		{
 			key: 'soil_temp_c',
 			label: m.dashboard_soil_temperature(),
-			short: translate('Bodentemp.', 'Soil temp.', 'Temp. e tokës'),
 			unit: '°C',
+			icon: 'temperature',
 			color: '#A56849',
 			background: '#F0E2D8',
-			icon: 'temperature',
+			range: [18, 25],
+			scale: [0, 40],
 			healthKeys: ['ds18b20']
 		},
 		{
 			key: 'light_lux',
 			label: m.dashboard_light_level(),
-			short: translate('Lichtstärke', 'Light', 'Drita'),
 			unit: 'lux',
+			icon: 'light',
 			color: '#BD8B36',
 			background: '#F4E8CE',
-			icon: 'light',
+			range: null,
+			scale: null,
 			healthKeys: ['veml7700', 'light_sensor']
 		},
 		{
 			key: 'dli_est_mol',
 			label: 'DLI',
-			short: 'DLI',
 			unit: m.dashboard_dli_unit(),
+			icon: 'leaf',
 			color: '#647F64',
 			background: '#DFE9DE',
-			icon: 'leaf',
+			range: null,
+			scale: null,
 			healthKeys: ['veml7700', 'light_sensor']
 		}
 	]);
 
-	let activeSensor = $derived(
-		sensors.find((sensor) => sensor.key === primarySensor)
-		?? sensors[0]
-	);
-
-	let activeSensors = $derived(
-		sensors.filter((sensor) =>
-			selectedSensors.includes(sensor.key)
-		)
-	);
-
-	let activeOptimalRange = $derived(
-		optimalRanges[primarySensor] ?? null
-	);
-
-	let measurementAge = $derived(
-		latest?.measured_at
-			? currentTime - new Date(latest.measured_at).getTime()
-			: Infinity
-	);
-
-	let isLive = $derived(
-		!connectionError &&
-		measurementAge >= 0 &&
-		measurementAge <= 120000
-	);
-
-	let chartEnd = $derived(
-		!isLive && latest?.measured_at
-			? new Date(latest.measured_at).getTime()
-			: currentTime
-	);
-
-	let visibleHistory = $derived(
-		history
-			.filter((row) => {
-				const time = new Date(row.measured_at).getTime();
-
-				return (
-					time >= chartEnd - period * 60000 &&
-					time <= chartEnd
-				);
-			})
-			.sort(
-				(a, b) =>
-					new Date(a.measured_at).getTime() -
-					new Date(b.measured_at).getTime()
-			)
-	);
-
-	let recentMeasurements = $derived(
-		[...visibleHistory].reverse().slice(0, 8)
-	);
-
 	// FORMATIERUNG
 
-	function hasValue(value) {
-		return value != null && Number.isFinite(Number(value));
+	function valid(value) {
+		return value != null &&
+			value !== '' &&
+			Number.isFinite(Number(value));
 	}
 
 	function formatValue(value, unit = '', digits = 1) {
-		if (!hasValue(value)) return '–';
+		if (!valid(value)) return '–';
 
-		const number = Number(value).toLocaleString(
-			currentLocale(),
-			{
-				maximumFractionDigits: digits
-			}
-		);
+		const number = Number(value).toLocaleString(locale(), {
+			maximumFractionDigits: digits
+		});
 
 		return unit ? `${number} ${unit}` : number;
-	}
-
-	function formatSensorValue(value, sensor) {
-		return formatValue(
-			value,
-			sensor.unit,
-			sensor.key === 'light_lux' ? 0 : 1
-		);
-	}
-
-	function formatTime(value, seconds = false) {
-		if (!value) return '–';
-
-		const date = new Date(value);
-
-		if (!Number.isFinite(date.getTime())) return '–';
-
-		return date.toLocaleTimeString(currentLocale(), {
-			hour: '2-digit',
-			minute: '2-digit',
-			...(seconds ? { second: '2-digit' } : {})
-		});
 	}
 
 	function formatDateTime(value) {
@@ -215,105 +134,90 @@
 
 		if (!Number.isFinite(date.getTime())) return '–';
 
-		const formattedDate = date.toLocaleDateString(
-			currentLocale(),
-			{
-				day: '2-digit',
-				month: '2-digit',
-				year: 'numeric'
-			}
+		const formattedDate = date.toLocaleDateString(locale(), {
+			day: '2-digit',
+			month: '2-digit',
+			year: 'numeric'
+		});
+
+		const formattedTime = date.toLocaleTimeString(locale(), {
+			hour: '2-digit',
+			minute: '2-digit',
+			second: '2-digit',
+			hour12: false
+		});
+
+		return `${formattedDate} · ${formattedTime}`;
+	}
+
+	function formatAge(value) {
+		if (!value) return '–';
+
+		const seconds = Math.floor(
+			(currentTime - new Date(value).getTime()) / 1000
 		);
 
-		return `${formattedDate} · ${formatTime(value, true)}`;
+		if (!Number.isFinite(seconds) || seconds < 0) return '–';
+
+		if (seconds < 60) return `${seconds} s`;
+
+		if (seconds < 3600) {
+			return `${Math.floor(seconds / 60)} min`;
+		}
+
+		if (seconds < 86400) {
+			return `${Math.floor(seconds / 3600)} h`;
+		}
+
+		return `${Math.floor(seconds / 86400)} d`;
 	}
 
-	// STATISTIK
+	function isFresh(value, maximumAge) {
+		if (!value) return false;
 
-	let statistics = $derived.by(() => {
-		const values = visibleHistory
-			.map((row) => row[primarySensor])
-			.filter(hasValue)
-			.map(Number);
+		const age = currentTime - new Date(value).getTime();
 
-		return {
-			current: latest?.[primarySensor] ?? null,
+		return age >= 0 && age <= maximumAge;
+	}
 
-			minimum: values.length
-				? Math.min(...values)
-				: null,
+	let isLive = $derived(
+		!data.connectionError &&
+		isFresh(latest?.measured_at, 120000)
+	);
 
-			maximum: values.length
-				? Math.max(...values)
-				: null,
+	let statusIsFresh = $derived(
+		isFresh(status?.reported_at, 120000)
+	);
 
-			average: values.length
-				? values.reduce((sum, value) => sum + value, 0)
-					/ values.length
-				: null
-		};
+	let cameraIsFresh = $derived(
+		isFresh(camera?.captured_at, 35 * 60000)
+	);
+
+	let cameraAvailable = $derived(
+		typeof camera?.file_path === 'string' &&
+		camera.file_path.startsWith('/uploads/') &&
+		!imageError
+	);
+
+	$effect(() => {
+		camera?.file_path;
+		imageError = false;
 	});
-
-	// SENSORAUSWAHL
-
-	function selectSensor(key) {
-		if (!multipleSensors) {
-			selectedSensors = [key];
-			primarySensor = key;
-			return;
-		}
-
-		if (selectedSensors.includes(key)) {
-			if (selectedSensors.length === 1) return;
-
-			selectedSensors = selectedSensors.filter(
-				(sensorKey) => sensorKey !== key
-			);
-
-			if (primarySensor === key) {
-				primarySensor = selectedSensors[0];
-			}
-		} else {
-			selectedSensors = [...selectedSensors, key];
-			primarySensor = key;
-		}
-	}
-
-	function toggleMultipleSensors() {
-		multipleSensors = !multipleSensors;
-
-		if (!multipleSensors) {
-			selectedSensors = [primarySensor];
-		}
-	}
-
-	function toggleAutoRefresh() {
-		autoRefresh = !autoRefresh;
-
-		if (autoRefresh) {
-			updateData();
-		}
-	}
 
 	// SENSORSTATUS
 
-	function getSensorHealth() {
+	function sensorHealth(sensor) {
 		let health = latest?.sensor_health;
+
+		if (!isLive || !health) return 'unknown';
 
 		if (typeof health === 'string') {
 			try {
 				health = JSON.parse(health);
 			} catch {
-				return {};
+				return 'unknown';
 			}
 		}
-
-		return health ?? {};
-	}
-
-	function getSensorStatus(sensor) {
-		if (!isLive) return 'unknown';
-
-		const health = getSensorHealth();
 
 		for (const key of sensor.healthKeys) {
 			if (health[key]) return health[key];
@@ -322,59 +226,187 @@
 		return 'unknown';
 	}
 
-	let sensorSystemStatus = $derived.by(() => {
-		const states = sensors.map(getSensorStatus);
+	function rangeStatus(sensor) {
+		const value = latest?.[sensor.key];
+		const health = sensorHealth(sensor);
 
-		if (states.includes('fault')) return 'fault';
+		if (!isLive || !valid(value)) return 'unknown';
+		if (health !== 'ok') return 'unknown';
+		if (!sensor.range) return 'undefined';
 
-		if (
-			states.includes('stale') ||
-			states.includes('warning') ||
-			states.includes('uncalibrated')
-		) {
-			return 'warning';
-		}
+		if (Number(value) < sensor.range[0]) return 'low';
+		if (Number(value) > sensor.range[1]) return 'high';
 
-		if (states.every((state) => state === 'ok')) {
-			return 'ok';
-		}
-
-		return 'unknown';
-	});
-
-	function statusInformation(status) {
-		if (status === 'ok') {
-			return {
-				label: 'OK',
-				color: '#4A773E'
-			};
-		}
-
-		if (status === 'fault') {
-			return {
-				label: translate('Fehler', 'Error', 'Gabim'),
-				color: '#AD5248'
-			};
-		}
-
-		if (
-			status === 'warning' ||
-			status === 'stale' ||
-			status === 'uncalibrated'
-		) {
-			return {
-				label: translate('Warnung', 'Warning', 'Paralajmërim'),
-				color: '#BD8B36'
-			};
-		}
-
-		return {
-			label: translate('Unbekannt', 'Unknown', 'E panjohur'),
-			color: '#92988F'
-		};
+		return 'optimal';
 	}
 
-	// DATEN AKTUALISIEREN
+	function rangeLabel(sensor) {
+		const result = rangeStatus(sensor);
+
+		if (result === 'optimal') {
+			return translate(
+				'Im Zielbereich',
+				'Within range',
+				'Brenda intervalit'
+			);
+		}
+
+		if (result === 'low') {
+			return translate(
+				'Zu niedrig',
+				'Too low',
+				'Shumë e ulët'
+			);
+		}
+
+		if (result === 'high') {
+			return translate(
+				'Zu hoch',
+				'Too high',
+				'Shumë e lartë'
+			);
+		}
+
+		if (result === 'undefined') {
+			return translate(
+				'Kein Zielbereich',
+				'No target range',
+				'Pa interval të synuar'
+			);
+		}
+
+		return translate(
+			'Nicht bewertbar',
+			'Not evaluated',
+			'Pa vlerësim'
+		);
+	}
+
+	function rangeColor(sensor) {
+		const result = rangeStatus(sensor);
+
+		if (result === 'optimal') return '#4A773E';
+
+		if (result === 'low' || result === 'high') {
+			return '#BD8B36';
+		}
+
+		return '#92988F';
+	}
+
+	function position(value, scale) {
+		if (!valid(value) || !scale) return 0;
+
+		return Math.max(
+			0,
+			Math.min(
+				100,
+				(Number(value) - scale[0]) /
+				(scale[1] - scale[0]) * 100
+			)
+		);
+	}
+
+	// AKTOREN
+
+	let actuators = $derived([
+		{
+			label: translate('Beleuchtung', 'Lighting', 'Ndriçimi'),
+			icon: 'light',
+			color: '#BD8B36',
+			background: '#F4E8CE',
+			value: status?.led_duty_pct
+		},
+		{
+			label: translate('Lüftung', 'Ventilation', 'Ventilimi'),
+			icon: 'fan',
+			color: '#45858C',
+			background: '#DCEBED',
+			value: status?.fan_duty_pct
+		},
+		{
+			label: translate('Heizung', 'Heating', 'Ngrohja'),
+			icon: 'temperature',
+			color: '#A56849',
+			background: '#F0E2D8',
+			value: status?.heater_duty_pct
+		}
+	]);
+
+	let resources = $derived([
+		{
+			label: translate(
+				'Wasserversorgung',
+				'Water supply',
+				'Furnizimi me ujë'
+			),
+			icon: 'humidity',
+			color: '#45858C',
+			background: '#DCEBED',
+			duration: status?.pump_water_ms
+		},
+		{
+			label: translate(
+				'Nährstoffversorgung',
+				'Nutrient supply',
+				'Furnizimi me lëndë ushqyese'
+			),
+			icon: 'flask',
+			color: '#75863E',
+			background: '#E6EBD1',
+			duration: status?.pump_nutrient_ms
+		}
+	]);
+
+	// WACHSTUMSBEDINGUNGEN
+
+	let climateSensors = $derived(
+		sensors.filter(sensor =>
+			['air_temp_c', 'air_humidity_pct'].includes(sensor.key)
+		)
+	);
+
+	let climateStatus = $derived.by(() => {
+		const results = climateSensors.map(rangeStatus);
+
+		if (results.includes('unknown')) return 'unknown';
+
+		if (results.every(result => result === 'optimal')) {
+			return 'optimal';
+		}
+
+		return 'warning';
+	});
+
+	let dliProgress = $derived(
+		dliTarget && valid(latest?.dli_est_mol)
+			? Math.max(
+				0,
+				Math.min(
+					100,
+					Number(latest.dli_est_mol) / dliTarget * 100
+				)
+			)
+			: null
+	);
+
+	// KAMERA
+
+	async function openFullscreen() {
+		if (!cameraContainer) return;
+
+		try {
+			if (document.fullscreenElement) {
+				await document.exitFullscreen();
+			} else {
+				await cameraContainer.requestFullscreen();
+			}
+		} catch (error) {
+			console.error(error);
+		}
+	}
+
+	// AKTUALISIERUNG
 
 	async function updateData() {
 		if (updating) return;
@@ -382,743 +414,39 @@
 		updating = true;
 
 		try {
-			const response = await fetch(
-				`/api/v1/telemetry?t=${Date.now()}`,
-				{ cache: 'no-store' }
-			);
+			await invalidateAll();
 
-			if (response.status === 404) {
-				latest = null;
-				history = [];
-				connectionError = false;
-				return;
+			if (!data.connectionError) {
+				lastRefresh = Date.now();
 			}
-
-			if (!response.ok) {
-				throw new Error('Telemetry request failed');
-			}
-
-			const measurement = await response.json();
-
-			const now = Date.now();
-
-			const timestamp = new Date(
-				measurement.measured_at
-			).getTime();
-
-			if (!Number.isFinite(timestamp)) {
-				throw new Error('Invalid measurement timestamp');
-			}
-
-			const end = now - timestamp > 120000
-				? timestamp
-				: now;
-
-			const from = new Date(
-				end - period * 60000
-			).toISOString();
-
-			const to = new Date(end).toISOString();
-
-			const historyResponse = await fetch(
-				`/api/v1/telemetry?from=${from}&to=${to}`,
-				{ cache: 'no-store' }
-			);
-
-			if (!historyResponse.ok) {
-				throw new Error('History request failed');
-			}
-
-			const rows = await historyResponse.json();
-
-			if (!Array.isArray(rows)) {
-				throw new Error('Invalid measurement history');
-			}
-
-			latest = measurement;
-
-			history = rows.filter(
-				(row) => row.device_id === measurement.device_id
-			);
-
-			connectionError = false;
-			lastRefresh = Date.now();
 
 		} catch (error) {
-			connectionError = true;
-
-			console.error(
-				'Fehler beim Aktualisieren der Live-Daten:',
-				error
-			);
+			console.error('Aktualisierung fehlgeschlagen:', error);
 		} finally {
 			currentTime = Date.now();
 			updating = false;
 		}
 	}
 
-	async function changePeriod(event) {
-		period = Number(event.currentTarget.value);
-		await updateData();
-	}
-
-	// CHART.JS
-
-	function chartAction(canvas, config) {
-		let chart = new Chart(canvas, config);
-
-		return {
-			update(newConfig) {
-				if (chart.config.type !== newConfig.type) {
-					chart.destroy();
-					chart = new Chart(canvas, newConfig);
-				} else {
-					chart.data = newConfig.data;
-					chart.options = newConfig.options;
-					chart.update('none');
-				}
-			},
-
-			destroy() {
-				chart.destroy();
-			}
-		};
-	}
-
-	// OPTIMALBEREICH IM DIAGRAMM
-
-	const optimalRangePlugin = {
-		id: 'optimalRange',
-
-		beforeDatasetsDraw(chart, args, options) {
-			if (!options.enabled || !options.range) return;
-
-			const { ctx, chartArea, scales } = chart;
-
-			const axis = scales[options.axisId];
-
-			if (!axis) return;
-
-			const range = options.range;
-
-			const firstY = axis.getPixelForValue(range.max);
-			const secondY = axis.getPixelForValue(range.min);
-
-			const top = Math.max(
-				chartArea.top,
-				Math.min(firstY, secondY)
-			);
-
-			const bottom = Math.min(
-				chartArea.bottom,
-				Math.max(firstY, secondY)
-			);
-
-			if (bottom <= top) return;
-
-			ctx.save();
-
-			// Dezenter grüner Hintergrund
-
-			ctx.fillStyle = 'rgba(117, 150, 92, 0.13)';
-
-			ctx.fillRect(
-				chartArea.left,
-				top,
-				chartArea.right - chartArea.left,
-				bottom - top
-			);
-
-			// Grenzen des Optimalbereichs
-
-			ctx.strokeStyle = 'rgba(95, 129, 73, 0.65)';
-			ctx.lineWidth = 1;
-			ctx.setLineDash([5, 4]);
-
-			[firstY, secondY].forEach((y) => {
-				if (
-					y >= chartArea.top &&
-					y <= chartArea.bottom
-				) {
-					ctx.beginPath();
-
-					ctx.moveTo(chartArea.left, y);
-					ctx.lineTo(chartArea.right, y);
-
-					ctx.stroke();
-				}
-			});
-
-			ctx.restore();
-		}
-	};
-
-	// HILFSLINIE UND KONTINUIERLICHER HOVER
-
-	const crosshairPlugin = {
-		id: 'liveCrosshair',
-
-		afterEvent(chart, args) {
-			if (chart.config.type !== 'line') return;
-
-			const event = args.event;
-			const area = chart.chartArea;
-
-			if (!area) return;
-
-			const inside =
-				event.type !== 'mouseout' &&
-				event.x >= area.left &&
-				event.x <= area.right &&
-				event.y >= area.top &&
-				event.y <= area.bottom;
-
-			chart.hoverX = inside ? event.x : null;
-
-			args.changed = true;
-		},
-
-		afterDraw(chart) {
-			if (chart.config.type !== 'line') return;
-			if (chart.hoverX == null) return;
-
-			const { ctx, chartArea, scales } = chart;
-
-			const x = chart.hoverX;
-
-			if (x < chartArea.left || x > chartArea.right) {
-				return;
-			}
-
-			const time = scales.x.getValueForPixel(x);
-
-			const measurements = [];
-
-			chart.data.datasets.forEach((dataset, index) => {
-				if (!chart.isDatasetVisible(index)) return;
-
-				const values = dataset.data
-					.filter((point) => Number.isFinite(point.x))
-					.sort((a, b) => a.x - b.x);
-
-				if (!values.length) return;
-
-				let value = null;
-				let estimated = false;
-
-				// Exakter Messpunkt
-
-				const exactPoint = values.find(
-					(point) =>
-						Math.abs(point.x - time) < 1 &&
-						hasValue(point.y)
-				);
-
-				if (exactPoint) {
-					value = exactPoint.y;
-				}
-
-				// Interpolation zwischen Messpunkten
-
-				else {
-					for (let i = 0; i < values.length - 1; i++) {
-						const start = values[i];
-						const end = values[i + 1];
-
-						if (
-							time >= start.x &&
-							time <= end.x &&
-							end.x > start.x &&
-							hasValue(start.y) &&
-							hasValue(end.y)
-						) {
-							const progress =
-								(time - start.x) /
-								(end.x - start.x);
-
-							value =
-								Number(start.y) +
-								progress *
-									(Number(end.y) - Number(start.y));
-
-							estimated = progress > 0 && progress < 1;
-
-							break;
-						}
-					}
-				}
-
-				if (value == null) return;
-
-				const axis = scales[dataset.yAxisID];
-
-				if (!axis) return;
-
-				measurements.push({
-					label: dataset.label,
-					value,
-					unit: dataset.sensorUnit,
-					color: dataset.borderColor,
-					y: axis.getPixelForValue(value),
-					estimated
-				});
-			});
-
-			if (!measurements.length) return;
-
-			ctx.save();
-
-			// Vertikale Hilfslinie
-
-			ctx.beginPath();
-			ctx.setLineDash([4, 4]);
-			ctx.strokeStyle = '#879582';
-			ctx.lineWidth = 1;
-
-			ctx.moveTo(x, chartArea.top);
-			ctx.lineTo(x, chartArea.bottom);
-
-			ctx.stroke();
-			ctx.setLineDash([]);
-
-			// Markierte Messwerte
-
-			measurements.forEach((measurement) => {
-				if (
-					measurement.y < chartArea.top ||
-					measurement.y > chartArea.bottom
-				) return;
-
-				ctx.beginPath();
-
-				ctx.arc(
-					x,
-					measurement.y,
-					4,
-					0,
-					Math.PI * 2
-				);
-
-				ctx.fillStyle = measurement.color;
-				ctx.fill();
-
-				ctx.strokeStyle = '#FFFFFF';
-				ctx.lineWidth = 1.5;
-				ctx.stroke();
-			});
-
-			// Tooltip
-
-			const timeText = formatDateTime(time);
-
-			const labels = measurements.map((measurement) => {
-				const value =
-					(measurement.estimated ? '≈ ' : '') +
-					formatValue(
-						measurement.value,
-						measurement.unit,
-						measurement.unit === 'lux' ? 0 : 1
-					);
-
-				return `${measurement.label}: ${value}`;
-			});
-
-			ctx.font = '500 12px "Instrument Sans"';
-
-			const boxWidth = Math.min(
-				chart.width - 10,
-				Math.max(
-					180,
-					ctx.measureText(timeText).width + 24,
-					...labels.map(
-						(label) => ctx.measureText(label).width + 40
-					)
-				)
-			);
-
-			const boxHeight = 35 + measurements.length * 23;
-
-			let boxX = x + 14;
-
-			if (boxX + boxWidth > chart.width - 5) {
-				boxX = x - boxWidth - 14;
-			}
-
-			boxX = Math.max(
-				5,
-				Math.min(boxX, chart.width - boxWidth - 5)
-			);
-
-			const boxY = Math.max(
-				5,
-				Math.min(
-					chartArea.top + 10,
-					chart.height - boxHeight - 5
-				)
-			);
-
-			ctx.fillStyle = '#263D2D';
-
-			ctx.beginPath();
-
-			ctx.roundRect(
-				boxX,
-				boxY,
-				boxWidth,
-				boxHeight,
-				6
-			);
-
-			ctx.fill();
-
-			ctx.textAlign = 'left';
-			ctx.textBaseline = 'middle';
-
-			ctx.fillStyle = '#FFFFFF';
-			ctx.font = '600 12px "Instrument Sans"';
-
-			ctx.fillText(
-				timeText,
-				boxX + 12,
-				boxY + 17
-			);
-
-			// Trennlinie
-
-			ctx.beginPath();
-
-			ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-			ctx.lineWidth = 1;
-
-			ctx.moveTo(boxX + 12, boxY + 30);
-			ctx.lineTo(boxX + boxWidth - 12, boxY + 30);
-
-			ctx.stroke();
-
-			// Sensorwerte
-
-			measurements.forEach((measurement, index) => {
-				const rowY = boxY + 43 + index * 23;
-
-				ctx.beginPath();
-
-				ctx.arc(
-					boxX + 16,
-					rowY,
-					4,
-					0,
-					Math.PI * 2
-				);
-
-				ctx.fillStyle = measurement.color;
-				ctx.fill();
-
-				ctx.fillStyle = '#FFFFFF';
-				ctx.font = '500 12px "Instrument Sans"';
-
-				ctx.fillText(
-					labels[index],
-					boxX + 28,
-					rowY,
-					boxWidth - 40
-				);
-			});
-
-			ctx.restore();
-		}
-	};
-
-	// DIAGRAMMKONFIGURATION
-
-	function createChartConfig(
-		rows,
-		metrics,
-		type,
-		minutes,
-		end,
-		displayLimits,
-		primary
-	) {
-		const units = [...new Set(
-			metrics.map((sensor) => sensor.unit)
-		)];
-
-		const selectedMetric = metrics.find(
-			(sensor) => sensor.key === primary
-		);
-
-		const optimalRange = displayLimits
-			? optimalRanges[primary]
-			: null;
-
-		const optimalAxis = selectedMetric
-			? `axis${units.indexOf(selectedMetric.unit)}`
-			: null;
-
-		const datasets = metrics.map((sensor) => {
-			const axis = `axis${units.indexOf(sensor.unit)}`;
-
-			return {
-				label: sensor.label,
-
-				data: rows.map((row) => ({
-					x: new Date(row.measured_at).getTime(),
-					y: hasValue(row[sensor.key])
-						? Number(row[sensor.key])
-						: null
-				})),
-
-				yAxisID: axis,
-
-				borderColor: sensor.color,
-
-				backgroundColor:
-					type === 'line'
-						? `${sensor.color}12`
-						: `${sensor.color}CC`,
-
-				borderWidth: type === 'line' ? 1.6 : 0,
-
-				fill: type === 'line' && metrics.length === 1,
-
-				tension: 0,
-
-				pointRadius: rows.length === 1 ? 3 : 0,
-				pointHoverRadius: 0,
-
-				borderRadius: type === 'bar' ? 2 : 0,
-
-				maxBarThickness: 20,
-
-				spanGaps: false,
-
-				sensorUnit: sensor.unit
-			};
-		});
-
-		const scales = {
-			x: {
-				type: 'linear',
-
-				min: end - minutes * 60000,
-				max: end,
-
-				grid: {
-					display: false,
-					drawTicks: false
-				},
-
-				border: {
-					color: '#C5CCC1'
-				},
-
-				ticks: {
-					maxTicksLimit: 12,
-					maxRotation: 0,
-					padding: 10,
-					color: '#606B61',
-
-					font: {
-						size: 11,
-						family: 'Instrument Sans'
-					},
-
-					callback(value) {
-						return formatTime(value);
-					}
-				}
-			}
-		};
-
-		units.forEach((unit, index) => {
-			const unitSensors = metrics.filter(
-				(sensor) => sensor.unit === unit
-			);
-
-			const axisColor = unitSensors.length === 1
-				? unitSensors[0].color
-				: '#606B61';
-
-			const axisId = `axis${index}`;
-
-			const range = optimalAxis === axisId
-				? optimalRange
-				: null;
-
-			scales[axisId] = {
-				type: 'linear',
-
-				axis: 'y',
-
-				position: index === 0 ? 'left' : 'right',
-
-				grace: '8%',
-
-				beginAtZero: type === 'bar',
-
-				...(range
-					? {
-						suggestedMin: range.min,
-						suggestedMax: range.max
-					}
-					: {}),
-
-				grid: {
-					drawOnChartArea: index === 0,
-					drawTicks: false,
-					color: '#E1E6DC'
-				},
-
-				border: {
-					color: '#C5CCC1'
-				},
-
-				ticks: {
-					color: axisColor,
-					maxTicksLimit: 6,
-					padding: 8,
-
-					font: {
-						family: 'Instrument Sans',
-						size: 11
-					},
-
-					callback(value) {
-						return formatValue(
-							value,
-							unit,
-							unit === 'lux' ? 0 : 1
-						);
-					}
-				}
-			};
-		});
-
-		return {
-			type,
-
-			data: {
-				datasets
-			},
-
-			plugins: [
-				optimalRangePlugin,
-				crosshairPlugin
-			],
-
-			options: {
-				responsive: true,
-				maintainAspectRatio: false,
-				animation: false,
-				parsing: false,
-
-				locale: currentLocale(),
-
-				events: [
-					'mousemove',
-					'mouseout',
-					'click',
-					'touchstart',
-					'touchmove'
-				],
-
-				interaction: {
-					mode: 'index',
-					intersect: false
-				},
-
-				layout: {
-					padding: {
-						top: 12,
-						left: 4,
-						right: 4,
-						bottom: 0
-					}
-				},
-
-				plugins: {
-					legend: {
-						display: false
-					},
-
-					optimalRange: {
-						enabled: displayLimits,
-						range: optimalRange,
-						axisId: optimalAxis
-					},
-
-					tooltip: {
-						enabled: type === 'bar',
-
-						backgroundColor: '#263D2D',
-
-						titleColor: '#FFFFFF',
-						bodyColor: '#FFFFFF',
-
-						padding: 12,
-						cornerRadius: 6,
-
-						boxPadding: 5,
-						usePointStyle: true,
-
-						titleMarginBottom: 9,
-						bodySpacing: 7,
-
-						titleFont: {
-							family: 'Instrument Sans',
-							size: 12,
-							weight: '600'
-						},
-
-						bodyFont: {
-							family: 'Instrument Sans',
-							size: 12
-						},
-
-						callbacks: {
-							title(items) {
-								return items.length
-									? formatDateTime(items[0].parsed.x)
-									: '';
-							},
-
-							label(context) {
-								return `${context.dataset.label}: ${
-									formatValue(
-										context.parsed.y,
-										context.dataset.sensorUnit
-									)
-								}`;
-							}
-						}
-					}
-				},
-
-				scales
-			}
-		};
-	}
-
 	onMount(() => {
-		Chart.defaults.font.family = 'Instrument Sans';
-
-		currentTime = Date.now();
-
-		const interval = setInterval(() => {
+		const clock = setInterval(() => {
 			currentTime = Date.now();
+		}, 1000);
 
-			if (autoRefresh) {
-				updateData();
-			}
+		const refresh = setInterval(() => {
+			updateData();
 		}, 5000);
 
-		return () => clearInterval(interval);
+		return () => {
+			clearInterval(clock);
+			clearInterval(refresh);
+		};
 	});
 </script>
 
-<!-- SENSOR ICONS -->
+<!-- ICONS -->
 
-{#snippet sensorIcon(icon, size = 'h-5 w-5')}
+{#snippet icon(name, size = 'h-5 w-5')}
 
 	<svg
 		viewBox="0 0 24 24"
@@ -1131,29 +459,85 @@
 		aria-hidden="true"
 	>
 
-		{#if icon === 'temperature'}
+		{#if name === 'temperature'}
 
-			<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z" />
-			<path d="M12 9v8" />
+			<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/>
+			<path d="M12 9v8"/>
 
-		{:else if icon === 'humidity'}
+		{:else if name === 'humidity'}
 
-			<path d="M12 3C9 8 5 12 5 15a7 7 0 0 0 14 0c0-3-4-7-7-12Z" />
+			<path d="M12 3C9 8 5 12 5 15a7 7 0 0 0 14 0c0-3-4-7-7-12Z"/>
 
-		{:else if icon === 'soil'}
+		{:else if name === 'soil'}
 
-			<path d="m12 3 9 5-9 5-9-5 9-5Z" />
-			<path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
+			<path d="m12 3 9 5-9 5-9-5 9-5Z"/>
+			<path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>
 
-		{:else if icon === 'light'}
+		{:else if name === 'light'}
 
-			<circle cx="12" cy="12" r="4" />
-			<path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" />
+			<circle cx="12" cy="12" r="4"/>
+			<path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>
 
-		{:else}
+		{:else if name === 'leaf'}
 
-			<path d="M20 4c-9 0-15 4-15 11a5 5 0 0 0 5 5c7 0 11-6 10-16Z" />
-			<path d="M4 21 15 10" />
+			<path d="M20 4c-9 0-15 4-15 11a5 5 0 0 0 5 5c7 0 11-6 10-16Z"/>
+			<path d="M4 21 15 10"/>
+
+		{:else if name === 'camera'}
+
+			<path d="M4 6h4l2-3h4l2 3h4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/>
+			<circle cx="12" cy="13" r="4"/>
+
+		{:else if name === 'fullscreen'}
+
+			<path d="M9 3H3v6M15 3h6v6M21 15v6h-6M3 15v6h6"/>
+
+		{:else if name === 'download'}
+
+			<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+
+		{:else if name === 'refresh'}
+
+			<path d="M20 11a8 8 0 0 0-14-5L3 9"/>
+			<path d="M3 3v6h6"/>
+			<path d="M4 13a8 8 0 0 0 14 5l3-3"/>
+			<path d="M21 21v-6h-6"/>
+
+		{:else if name === 'fan'}
+
+			<circle cx="12" cy="12" r="2"/>
+			<path d="M12 10C5 10 5 3 9 3c4 0 5 4 3 7Z"/>
+			<path d="M14 12c0-7 7-7 7-3 0 4-4 5-7 3Z"/>
+			<path d="M12 14c7 0 7 7 3 7-4 0-5-4-3-7Z"/>
+			<path d="M10 12c0 7-7 7-7 3 0-4 4-5 7-3Z"/>
+
+		{:else if name === 'flask'}
+
+			<path d="M9 3h6M10 3v7L4 19a1 1 0 0 0 1 2h14a1 1 0 0 0 1-2l-6-9V3"/>
+			<path d="M7 15h10"/>
+
+		{:else if name === 'cube'}
+
+			<path d="m12 2 10 6-10 6L2 8l10-6Z"/>
+			<path d="M2 8v8l10 6 10-6V8M12 14v8"/>
+
+		{:else if name === 'clock'}
+
+			<circle cx="12" cy="12" r="9"/>
+			<path d="M12 6v6l4 2"/>
+
+		{:else if name === 'info'}
+
+			<circle cx="12" cy="12" r="9"/>
+			<path d="M12 11v5M12 8h.01"/>
+
+		{:else if name === 'arrow'}
+
+			<path d="M4 12h16m-6-6 6 6-6 6"/>
+
+		{:else if name === 'check'}
+
+			<path d="m5 12 4 4 10-10"/>
 
 		{/if}
 
@@ -1161,52 +545,54 @@
 
 {/snippet}
 
-<!-- STATUS ICON -->
+<!-- MESSWERTANZEIGE -->
 
-{#snippet statusIndicator(status)}
+{#snippet rangeBar(sensor)}
 
-	{@const information = statusInformation(status)}
+	{@const value = latest?.[sensor.key]}
 
-	<div class="flex items-center gap-2">
+	{#if sensor.scale}
 
-		<span
-			class="flex h-4 w-4 items-center justify-center rounded-full"
-			style={`background-color: ${information.color}`}
-		>
+		<div class="relative h-2 w-full rounded-full bg-surface-muted">
 
-			{#if status === 'ok'}
+			{#if sensor.range}
 
-				<svg
-					viewBox="0 0 16 16"
-					fill="none"
-					stroke="white"
-					stroke-width="1.6"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					class="h-3 w-3"
-					aria-hidden="true"
-				>
-					<path d="m4 8 3 3 5-6" />
-				</svg>
+				<div
+					class="absolute top-0 h-full rounded-full bg-[#BDD0B1]"
+					style={`left: ${position(sensor.range[0], sensor.scale)}%; width: ${
+						position(sensor.range[1], sensor.scale) -
+						position(sensor.range[0], sensor.scale)
+					}%`}
+				></div>
 
-			{:else}
+			{:else if valid(value)}
 
-				<span class="text-[10px] font-semibold text-white">
-					{status === 'unknown' ? '–' : '!'}
-				</span>
+				<div
+					class="h-full rounded-full"
+					style={`width: ${position(value, sensor.scale)}%; background-color: ${sensor.color}80`}
+				></div>
 
 			{/if}
 
-		</span>
+			{#if valid(value)}
 
-		<span
-			class="text-[12px] font-semibold"
-			style={`color: ${information.color}`}
-		>
-			{information.label}
-		</span>
+				<div
+					class="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface"
+					style={`left: ${position(value, sensor.scale)}%; background-color: ${
+						isLive ? sensor.color : '#92988F'
+					}`}
+				></div>
 
-	</div>
+			{/if}
+
+		</div>
+
+		<div class="mt-1.5 flex justify-between text-[10px] text-secondary-text">
+			<span>{sensor.scale[0]}{sensor.unit}</span>
+			<span>{sensor.scale[1]}{sensor.unit}</span>
+		</div>
+
+	{/if}
 
 {/snippet}
 
@@ -1222,7 +608,7 @@
 
 		<!-- SEITENKOPF -->
 
-		<div class="mb-5 flex flex-wrap items-center justify-between gap-4">
+		<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
 
 			<div>
 
@@ -1230,202 +616,137 @@
 					{m.header_live_data()}
 				</h1>
 
-				<p class="mt-1 text-xs text-secondary-text">
+				<p class="mt-1 text-[13px] text-secondary-text">
 
 					{translate(
-						'Echtzeitüberwachung der Sensoren und Umgebungsbedingungen.',
-						'Real-time monitoring of sensors and environmental conditions.',
-						'Monitorimi në kohë reale i sensorëve dhe kushteve mjedisore.'
+						'Aktuelle Umweltbedingungen und Versorgung deiner Pflanze.',
+						'Current environmental conditions and plant resources.',
+						'Kushtet aktuale mjedisore dhe furnizimi i bimës.'
 					)}
 
 				</p>
 
 			</div>
+			
 
-			<!-- KOMPAKTE STATUSLEISTE -->
+			<!-- STATUS UND AKTUALISIERUNG -->
 
-			<div class="flex flex-wrap items-center gap-3 text-[11px]">
-
-				<div class="flex items-center gap-2">
-
-					<span
-						class={`h-2 w-2 shrink-0 rounded-full ${
-							isLive
-								? 'bg-success'
-								: connectionError
-									? 'bg-danger'
-									: 'bg-inactive'
-						}`}
-					></span>
-
-					<span class="font-medium text-secondary-text">
-
-						{#if isLive}
-
-							Live
-
-						{:else if connectionError}
-
-							{translate(
-								'Verbindungsfehler',
-								'Connection error',
-								'Gabim në lidhje'
-							)}
-
-						{:else}
-
-							{translate(
-								'Keine Live-Daten',
-								'No live data',
-								'Pa të dhëna live'
-							)}
-
-						{/if}
-
-					</span>
-
-				</div>
-
-				<div class="h-5 w-px bg-border"></div>
+			<div class="flex flex-wrap items-center gap-4">
 
 				<!-- LETZTE MESSUNG -->
 
-				<div class="flex flex-wrap items-center gap-2">
+				<div class="flex items-center gap-2 text-[12px]">
 
 					<span class="text-secondary-text">
 						{m.dashboard_last_measurement()}:
 					</span>
 
-					<span class="font-medium tabular-nums">
+					<span class="font-medium tabular-nums text-primary-text">
 						{formatDateTime(latest?.measured_at)}
 					</span>
 
 				</div>
 
-				<div class="h-5 w-px bg-border"></div>
+				<div class="flex items-center gap-3 rounded-lg border border-border bg-surface px-4 py-2.5">
 
-				<!-- AUTO UPDATE -->
+					<div class="flex items-center gap-2">
 
-				<div class="flex items-center gap-2">
+						<span class={`h-2.5 w-2.5 rounded-full ${
+							isLive
+								? 'bg-success'
+								: data.connectionError
+									? 'bg-danger'
+									: 'bg-inactive'
+						}`}></span>
 
-					<span class="whitespace-nowrap text-[11px] font-medium text-secondary-text">
+						<span class={`text-[13px] font-semibold ${
+							isLive ? 'text-success' : 'text-secondary-text'
+						}`}>
 
-						{autoRefresh
-							? translate('Auto · 5 s', 'Auto · 5 s', 'Auto · 5 s')
-							: translate('Pausiert', 'Paused', 'Në pauzë')}
+							{isLive
+								? 'Live'
+								: 'Offline'}
 
-					</span>
-
-					<div class="flex items-center overflow-hidden rounded-md border border-border bg-surface">
-
-						<!-- MANUELLE AKTUALISIERUNG -->
-
-						<button
-							type="button"
-							onclick={updateData}
-							disabled={updating}
-							class="flex h-8 w-9 items-center justify-center text-primary transition-colors hover:bg-accent-light disabled:opacity-50"
-							aria-label={translate(
-								'Aktualisieren',
-								'Refresh',
-								'Përditëso'
-							)}
-							title={translate(
-								'Jetzt aktualisieren',
-								'Refresh now',
-								'Përditëso tani'
-							)}
-						>
-
-							<svg
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.6"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								class={`h-4 w-4 ${updating ? 'animate-spin' : ''}`}
-								aria-hidden="true"
-							>
-
-								<path d="M20 7v5h-5M4 17v-5h5" />
-								<path d="M5 9a8 8 0 0 1 13-4l2 3M19 15a8 8 0 0 1-13 4l-2-3" />
-
-							</svg>
-
-						</button>
-
-						<!-- PAUSE / PLAY -->
-
-						<button
-							type="button"
-							onclick={toggleAutoRefresh}
-							aria-pressed={autoRefresh}
-							aria-label={autoRefresh
-								? translate(
-									'Automatische Aktualisierung pausieren',
-									'Pause automatic refresh',
-									'Ndalo përditësimin automatik'
-								)
-								: translate(
-									'Automatische Aktualisierung fortsetzen',
-									'Resume automatic refresh',
-									'Vazhdo përditësimin automatik'
-								)}
-							title={autoRefresh
-								? translate('Pausieren', 'Pause', 'Ndalo')
-								: translate('Fortsetzen', 'Resume', 'Vazhdo')}
-							class="flex h-8 w-9 items-center justify-center border-l border-border text-primary transition-colors hover:bg-accent-light"
-						>
-
-							<svg
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.7"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								class="h-4 w-4"
-								aria-hidden="true"
-							>
-
-								{#if autoRefresh}
-
-									<path d="M9 5v14M15 5v14" />
-
-								{:else}
-
-									<path d="m9 5 11 7-11 7Z" />
-
-								{/if}
-
-							</svg>
-
-						</button>
+						</span>
 
 					</div>
 
+					<div class="h-5 w-px bg-border"></div>
+
+					<button
+						type="button"
+						onclick={updateData}
+						disabled={updating}
+						class="flex items-center gap-2 text-[13px] text-secondary-text transition-colors hover:text-primary"
+						title={translate(
+							'Jetzt aktualisieren',
+							'Refresh now',
+							'Përditëso tani'
+						)}
+					>
+
+						{@render icon(
+							'refresh',
+							`h-[17px] w-[17px] ${
+								updating ? 'animate-spin' : ''
+							}`
+						)}
+
+						<span class="whitespace-nowrap">
+
+							{updating
+								? translate(
+									'Aktualisierung...',
+									'Refreshing...',
+									'Duke përditësuar...'
+								)
+								: data.connectionError
+									? translate(
+										'Aktualisierung fehlgeschlagen',
+										'Refresh failed',
+										'Përditësimi dështoi'
+									)
+									: translate(
+										`Aktualisiert vor ${refreshAge} s`,
+										`Updated ${refreshAge}s ago`,
+										`Përditësuar para ${refreshAge} s`
+									)}
+
+						</span>
+
+					</button>
+
 				</div>
+
+				
 
 			</div>
 
 		</div>
 
-		<!-- HINWEIS HISTORISCHE DATEN -->
+		<!-- HINWEIS -->
 
-		{#if !isLive && latest}
+		{#if !isLive}
 
-			<div class="mb-4 flex items-center gap-2 rounded-md border border-warning/20 bg-warning-light px-3 py-2">
+			<div class="mb-4 flex items-center gap-2 rounded-md border border-warning/20 bg-warning-light px-4 py-3">
 
-				<span class="h-2 w-2 shrink-0 rounded-full bg-warning"></span>
+				<span class="shrink-0 text-warning">
+					{@render icon('info')}
+				</span>
 
-				<p class="text-[11px] text-secondary-text">
+				<p class="text-xs text-secondary-text">
 
-					{translate(
-						'Keine aktuellen Live-Daten. Angezeigt werden die zuletzt verfügbaren Messwerte.',
-						'No current live data. The latest available readings are displayed.',
-						'Nuk ka të dhëna aktuale live. Shfaqen matjet e fundit të disponueshme.'
-					)}
+					{latest
+						? translate(
+							'Keine aktuellen Live-Daten. Die zuletzt verfügbaren Messwerte werden angezeigt.',
+							'No current live data. The latest available readings are displayed.',
+							'Pa të dhëna aktuale live. Shfaqen matjet e fundit.'
+						)
+						: translate(
+							'Derzeit sind keine Sensordaten verfügbar.',
+							'No sensor readings are currently available.',
+							'Aktualisht nuk ka matje të sensorëve.'
+						)}
 
 				</p>
 
@@ -1433,858 +754,425 @@
 
 		{/if}
 
-		<!-- MONITORING WORKSPACE -->
+		<!-- KAMERA UND SENSORWERTE -->
 
-		<div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[235px_minmax(0,1fr)]">
+		<div class="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
 
-			<!-- LINKES SENSORPANEL -->
+			<!-- KAMERA -->
 
-			<aside class="rounded-lg border border-border bg-surface p-4">
+			<section class="min-w-0 overflow-hidden rounded-lg border border-border bg-surface">
 
-				<h2 class="mb-4 text-[17px] font-semibold tracking-tight">
+				<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
 
-					{translate('Sensoren', 'Sensors', 'Sensorët')}
+					<div class="flex items-center gap-3">
 
-				</h2>
+						<span class="text-primary">
+							{@render icon('camera', 'h-6 w-6')}
+						</span>
 
-				<div class="space-y-1">
+						<h2 class="text-lg font-semibold tracking-tight">
+							{translate('Kamera', 'Camera', 'Kamera')}
+						</h2>
 
-					{#each sensors as sensor}
+						<span class={`h-2 w-2 rounded-full ${
+							cameraAvailable && cameraIsFresh
+								? 'bg-success'
+								: 'bg-inactive'
+						}`}></span>
+
+					</div>
+
+					<div class="flex items-center gap-2">
+
+						{#if cameraAvailable}
+
+							<a
+								href={camera.file_path}
+								download={camera.file_name || 'BioBox.jpg'}
+								class="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs font-medium text-primary hover:bg-accent-light"
+							>
+
+								{@render icon('download', 'h-4 w-4')}
+
+								{translate('Speichern', 'Save', 'Ruaj')}
+
+							</a>
+
+						{/if}
 
 						<button
 							type="button"
-							onclick={() => selectSensor(sensor.key)}
-							aria-pressed={selectedSensors.includes(sensor.key)}
-							class={`flex w-full items-center gap-3 rounded-md px-2.5 py-3 text-left transition-colors ${
-								selectedSensors.includes(sensor.key)
-									? 'bg-accent-light'
-									: 'hover:bg-surface-muted'
-							}`}
+							onclick={openFullscreen}
+							disabled={!cameraAvailable}
+							aria-label={translate(
+								'Vollbild',
+								'Fullscreen',
+								'Ekran i plotë'
+							)}
+							class="rounded-md border border-border p-2 text-primary hover:bg-accent-light disabled:opacity-40"
 						>
 
-							<!-- CHECKBOX -->
+							{@render icon('fullscreen', 'h-4 w-4')}
 
-							<span
-								class={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-									selectedSensors.includes(sensor.key)
-										? 'border-primary bg-primary text-white'
-										: 'border-[#AAB4A5] bg-surface'
-								}`}
-							>
+						</button>
 
-								{#if selectedSensors.includes(sensor.key)}
+					</div>
 
-									<svg
-										viewBox="0 0 16 16"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.7"
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										class="h-3 w-3"
-										aria-hidden="true"
+				</div>
+
+				<div class="px-3 pb-3">
+
+					<div
+						bind:this={cameraContainer}
+						class="relative flex aspect-[16/10] items-center justify-center overflow-hidden rounded-md bg-surface-muted"
+					>
+
+						{#if cameraAvailable}
+
+							<img
+								src={camera.file_path}
+								alt={translate(
+									'Aktuelles Kamerabild der BioBox',
+									'Latest BioBox camera image',
+									'Fotografia e fundit e BioBox'
+								)}
+								onerror={() => imageError = true}
+								class="absolute inset-0 h-full w-full object-contain"
+							/>
+
+							<div class="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-2 bg-black/65 px-4 py-3 text-xs text-white">
+
+								<div class="flex items-center gap-2">
+
+									<span class={`h-2 w-2 rounded-full ${
+										cameraIsFresh
+											? 'bg-green-400'
+											: 'bg-amber-400'
+									}`}></span>
+
+									{cameraIsFresh
+										? translate(
+											'Aktuelle Aufnahme',
+											'Recent capture',
+											'Fotografi aktuale'
+										)
+										: translate(
+											'Ältere Aufnahme',
+											'Older capture',
+											'Fotografi e mëparshme'
+										)}
+
+								</div>
+
+								<span class="tabular-nums">
+
+									{formatDateTime(camera.captured_at)}
+
+								</span>
+
+							</div>
+
+						{:else}
+
+							<div class="flex flex-col items-center gap-3 p-8 text-center">
+
+								<span class="text-secondary-text">
+
+									{@render icon('camera', 'h-12 w-12')}
+
+								</span>
+
+								<p class="text-sm font-semibold">
+
+									{translate(
+										'Kein Kamerabild verfügbar',
+										'No camera image available',
+										'Nuk ka fotografi nga kamera'
+									)}
+
+								</p>
+
+								<p class="max-w-[280px] text-xs leading-relaxed text-secondary-text">
+
+									{translate(
+										'Neue Aufnahmen werden hier automatisch angezeigt.',
+										'New captures will appear here automatically.',
+										'Fotografitë e reja do të shfaqen automatikisht këtu.'
+									)}
+
+								</p>
+
+							</div>
+
+						{/if}
+
+					</div>
+
+				</div>
+
+				<div class="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3 text-xs text-secondary-text">
+
+					<div class="flex items-center gap-2">
+
+						{@render icon('clock', 'h-4 w-4')}
+
+						{translate(
+							'Letzte Aufnahme',
+							'Last capture',
+							'Fotografia e fundit'
+						)}:
+
+						<span class="font-medium text-primary-text">
+
+							{camera?.captured_at
+								? formatAge(camera.captured_at)
+								: '–'}
+
+						</span>
+
+					</div>
+
+					<span>
+
+						{translate(
+							'Automatische Aufnahme · geplant alle 30 min',
+							'Automatic capture · planned every 30 min',
+							'Fotografi automatike · planifikuar çdo 30 min'
+						)}
+
+					</span>
+
+				</div>
+
+			</section>
+
+			<!-- SENSORWERTE -->
+
+			<section class="min-w-0 rounded-lg border border-border bg-surface p-5">
+
+				<div class="mb-4 flex items-center justify-between gap-3">
+
+					<div class="flex items-center gap-3">
+
+						<span class="text-primary">
+
+							{@render icon('soil', 'h-6 w-6')}
+
+						</span>
+
+						<h2 class="text-lg font-semibold tracking-tight">
+
+							{translate(
+								'Aktuelle Sensorwerte',
+								'Current sensor readings',
+								'Matjet aktuale të sensorëve'
+							)}
+
+						</h2>
+
+					</div>
+
+					<a
+						href="/verlauf"
+						class="flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline"
+					>
+
+						{m.header_history()}
+
+						{@render icon('arrow', 'h-4 w-4')}
+
+					</a>
+
+				</div>
+
+				<div class="divide-y divide-divider">
+
+					{#each sensors as sensor}
+
+						<div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 first:pt-1">
+
+							<div class="flex min-w-0 items-center gap-3">
+
+								<div
+									class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md"
+									style={`background-color: ${sensor.background}; color: ${sensor.color}`}
+								>
+
+									{@render icon(sensor.icon, 'h-6 w-6')}
+
+								</div>
+
+								<div class="min-w-0">
+
+									<p class="text-[13px] font-semibold">
+
+										{sensor.label}
+
+									</p>
+
+									<p
+										class="mt-0.5 text-[11px]"
+										style={`color: ${rangeColor(sensor)}`}
 									>
-										<path d="m3 8 3 3 7-7" />
-									</svg>
+
+										{rangeLabel(sensor)}
+
+									</p>
+
+								</div>
+
+							</div>
+
+							<div class="text-right">
+
+								<p class="whitespace-nowrap text-[19px] font-semibold tracking-tight tabular-nums">
+
+									{formatValue(
+										latest?.[sensor.key],
+										sensor.unit,
+										sensor.key === 'light_lux' ? 0 : 1
+									)}
+
+								</p>
+
+								{#if sensor.range}
+
+									<p class="mt-0.5 text-[10px] text-secondary-text">
+
+										{translate('Ziel', 'Target', 'Synimi')}:
+
+										{sensor.range[0]}–{sensor.range[1]}
+										{sensor.unit}
+
+									</p>
 
 								{/if}
 
-							</span>
+							</div>
 
-							<span style={`color: ${sensor.color}`}>
-								{@render sensorIcon(sensor.icon)}
-							</span>
+							{#if sensor.scale}
 
-							<span class="text-[12px] font-medium">
-								{sensor.label}
-							</span>
+								<div class="col-span-2 pl-[52px]">
 
-						</button>
+									{@render rangeBar(sensor)}
+
+								</div>
+
+							{/if}
+
+							{#if isLive && ['fault', 'stale', 'uncalibrated'].includes(sensorHealth(sensor))}
+
+								<p class="col-span-2 pl-[52px] text-[11px] text-warning">
+
+									{translate(
+										'Sensorstatus prüfen',
+										'Check sensor status',
+										'Kontrollo gjendjen e sensorit'
+									)}: {sensorHealth(sensor)}
+
+								</p>
+
+							{/if}
+
+						</div>
 
 					{/each}
 
 				</div>
 
-				<!-- ZEITRAUM -->
+			</section>
 
-				<div class="mt-4 border-t border-border pt-4">
+		</div>
 
-					<h3 class="mb-3 text-xs font-semibold">
+		<!-- AKTORENSTATUS -->
 
-						{translate('Zeitraum', 'Time range', 'Periudha')}
+		<section class="mt-4 rounded-lg border border-border bg-surface p-5">
 
-					</h3>
+			<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 
-					<div class="flex items-center gap-2 rounded-md border border-border px-3 py-2.5">
+				<div class="flex items-center gap-3">
 
-						<svg
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.5"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							class="h-5 w-5 shrink-0 text-primary"
-							aria-hidden="true"
-						>
-							<circle cx="12" cy="12" r="9" />
-							<path d="M12 6v6l4 2" />
-						</svg>
+					<span class="text-primary">
 
-						<select
-							value={period}
-							onchange={changePeriod}
-							class="w-full cursor-pointer bg-transparent text-xs"
-							aria-label={translate(
-								'Zeitraum',
-								'Time range',
-								'Periudha'
-							)}
-						>
+						{@render icon('cube', 'h-6 w-6')}
 
-							<option value={15}>
+					</span>
 
-								{translate(
-									'Letzte 15 Minuten',
-									'Last 15 minutes',
-									'15 minutat e fundit'
-								)}
+					<h2 class="text-lg font-semibold tracking-tight">
 
-							</option>
+						{translate(
+							'Aktorenstatus',
+							'Actuator status',
+							'Gjendja e aktuatorëve'
+						)}
 
-							<option value={30}>
-
-								{translate(
-									'Letzte 30 Minuten',
-									'Last 30 minutes',
-									'30 minutat e fundit'
-								)}
-
-							</option>
-
-							<option value={60}>
-
-								{translate(
-									'Letzte 60 Minuten',
-									'Last 60 minutes',
-									'60 minutat e fundit'
-								)}
-
-							</option>
-
-							<option value={180}>
-
-								{translate(
-									'Letzte 3 Stunden',
-									'Last 3 hours',
-									'3 orët e fundit'
-								)}
-
-							</option>
-
-						</select>
-
-					</div>
+					</h2>
 
 				</div>
 
-				<!-- TOGGLES -->
+				<span class="text-xs text-secondary-text">
 
-				<div class="mt-5 space-y-4">
+					{formatDateTime(status?.reported_at)}
 
-					<button
-						type="button"
-						role="switch"
-						aria-checked={multipleSensors}
-						onclick={toggleMultipleSensors}
-						class="flex w-full items-center gap-3 text-left"
-					>
+				</span>
 
-						<span
-							class={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-								multipleSensors
-									? 'bg-primary'
-									: 'bg-[#CBD1C7]'
-							}`}
-						>
+			</div>
 
-							<span
-								class={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
-									multipleSensors
-										? 'translate-x-4'
-										: 'translate-x-0'
-								}`}
-							></span>
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
 
-						</span>
+				{#each actuators as actuator}
 
-						<span class="text-[11px]">
-
-							{translate(
-								'Mehrere Sensoren anzeigen',
-								'Show multiple sensors',
-								'Shfaq disa sensorë'
-							)}
-
-						</span>
-
-					</button>
-
-					<!-- OPTIMALBEREICH -->
-
-					<button
-						type="button"
-						role="switch"
-						aria-checked={showLimits}
-						onclick={() => showLimits = !showLimits}
-						class="flex w-full items-center gap-3 text-left"
-					>
-
-						<span
-							class={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-								showLimits
-									? 'bg-primary'
-									: 'bg-[#CBD1C7]'
-							}`}
-						>
-
-							<span
-								class={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
-									showLimits
-										? 'translate-x-4'
-										: 'translate-x-0'
-								}`}
-							></span>
-
-						</span>
-
-						<span class="text-[11px]">
-
-							{translate(
-								'Optimalbereich anzeigen',
-								'Show optimal range',
-								'Shfaq intervalin optimal'
-							)}
-
-						</span>
-
-					</button>
-
-					{#if showLimits}
-
-						<div class="rounded-md border border-border bg-surface-muted/50 px-3 py-2.5">
-
-							{#if activeOptimalRange}
-
-								<p class="text-[10px] font-medium text-primary">
-
-									{translate(
-										'Vorläufiger Zielbereich',
-										'Provisional target range',
-										'Intervali paraprak i synuar'
-									)}
-
-								</p>
-
-								<p class="mt-1 text-[11px] text-secondary-text">
-									{activeSensor.label}
-								</p>
-
-								<p class="mt-1 text-xs font-semibold text-primary tabular-nums">
-
-									{formatValue(activeOptimalRange.min)}
-									–
-									{formatValue(
-										activeOptimalRange.max,
-										activeSensor.unit
-									)}
-
-								</p>
-
-							{:else}
-
-								<p class="text-[10px] leading-relaxed text-secondary-text">
-
-									{translate(
-										'Für diesen Sensor ist noch kein Zielbereich definiert.',
-										'No target range has been defined for this sensor yet.',
-										'Për këtë sensor ende nuk është përcaktuar një interval i synuar.'
-									)}
-
-								</p>
-
-							{/if}
-
-						</div>
-
-					{/if}
-
-				</div>
-
-			</aside>
-
-			<!-- RECHTER HAUPTBEREICH -->
-
-			<div class="min-w-0 space-y-4">
-
-				<!-- HAUPTDIAGRAMM -->
-
-				<section class="min-w-0 rounded-lg border border-border bg-surface p-4">
-
-					<!-- DIAGRAMMKOPF -->
-
-					<div class="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
+					<div class="rounded-lg border border-border p-4">
 
 						<div class="flex items-center gap-3">
 
 							<div
-								class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg"
-								style={`background-color: ${activeSensor.background}; color: ${activeSensor.color}`}
+								class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md"
+								style={`background-color: ${actuator.background}; color: ${actuator.color}`}
 							>
-								{@render sensorIcon(activeSensor.icon, 'h-7 w-7')}
+
+								{@render icon(actuator.icon, 'h-6 w-6')}
+
 							</div>
 
 							<div>
 
-								<h2 class="text-[17px] font-semibold tracking-tight">
-									{activeSensor.label}
-								</h2>
+								<p class="text-sm font-semibold">
 
-								<p class="mt-0.5 text-[11px] text-secondary-text">
-
-									{isLive
-										? translate(
-											'Echtzeitverlauf',
-											'Real-time trend',
-											'Ecuria në kohë reale'
-										)
-										: translate(
-											'Letzter Messwertverlauf',
-											'Latest measurement trend',
-											'Ecuria e fundit e matjeve'
-										)}
+									{actuator.label}
 
 								</p>
 
-							</div>
-
-						</div>
-
-						<!-- STATISTIK -->
-
-						<div class="grid flex-1 grid-cols-2 items-center gap-y-3 sm:flex sm:justify-end">
-
-							<div class="rounded-md bg-accent-light px-4 py-2.5">
-
-								<p class="text-[10px] text-secondary-text">
-
-									{isLive
-										? translate('Aktuell', 'Current', 'Aktuale')
-										: translate('Zuletzt', 'Latest', 'E fundit')}
-
-								</p>
-
-								<p class="mt-1 whitespace-nowrap text-[19px] font-semibold leading-none tracking-tight text-primary tabular-nums">
-
-									{formatSensorValue(
-										statistics.current,
-										activeSensor
-									)}
-
-								</p>
-
-							</div>
-
-							<div class="px-4 sm:border-r sm:border-border">
-
-								<p class="text-[10px] text-secondary-text">
-									{m.dashboard_minimum()}
-								</p>
-
-								<p class="mt-1 whitespace-nowrap text-[16px] font-medium tabular-nums">
-
-									{formatSensorValue(
-										statistics.minimum,
-										activeSensor
-									)}
-
-								</p>
-
-							</div>
-
-							<div class="px-4 sm:border-r sm:border-border">
-
-								<p class="text-[10px] text-secondary-text">
-									{m.dashboard_maximum()}
-								</p>
-
-								<p class="mt-1 whitespace-nowrap text-[16px] font-medium tabular-nums">
-
-									{formatSensorValue(
-										statistics.maximum,
-										activeSensor
-									)}
-
-								</p>
-
-							</div>
-
-							<div class="px-4">
-
-								<p class="text-[10px] text-secondary-text">
-									{m.dashboard_average()}
-								</p>
-
-								<p class="mt-1 whitespace-nowrap text-[16px] font-semibold tabular-nums">
-
-									{formatSensorValue(
-										statistics.average,
-										activeSensor
-									)}
-
-								</p>
-
-							</div>
-
-						</div>
-
-					</div>
-
-					<!-- LEGENDE UND DIAGRAMMTYP -->
-
-					<div class="my-4 flex flex-wrap items-center justify-between gap-3">
-
-						<div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-
-							{#each activeSensors as sensor}
-
-								<button
-									type="button"
-									onclick={() => primarySensor = sensor.key}
-									class="flex items-center gap-2 text-[11px] hover:underline"
-									aria-pressed={primarySensor === sensor.key}
-								>
-
-									<span
-										class="h-2.5 w-2.5 rounded-full"
-										style={`background-color: ${sensor.color}`}
-									></span>
-
-									<span
-										class={primarySensor === sensor.key
-											? 'font-semibold'
-											: 'font-medium text-secondary-text'}
-									>
-										{sensor.label}
-									</span>
-
-								</button>
-
-							{/each}
-
-							{#if showLimits && activeOptimalRange}
-
-								<div class="flex items-center gap-2 text-[10px] text-secondary-text">
-
-									<span class="h-3 w-5 rounded-sm border border-[#91A77D] bg-[#E1E9D9]"></span>
-
-									<span>
-
-										{translate(
-											'Zielbereich',
-											'Target range',
-											'Intervali i synuar'
-										)}:
-
-										{formatValue(activeOptimalRange.min)}
-										–
-										{formatValue(
-											activeOptimalRange.max,
-											activeSensor.unit
-										)}
-
-									</span>
-
-								</div>
-
-							{/if}
-
-						</div>
-
-						<!-- LINIE / BALKEN -->
-
-						<div class="flex rounded-md border border-border p-0.5">
-
-							<button
-								type="button"
-								onclick={() => chartType = 'line'}
-								aria-label={translate(
-									'Liniendiagramm',
-									'Line chart',
-									'Grafik vijor'
-								)}
-								aria-pressed={chartType === 'line'}
-								class={`flex h-8 w-10 items-center justify-center rounded transition-colors ${
-									chartType === 'line'
-										? 'bg-accent-light text-primary'
-										: 'text-secondary-text hover:bg-surface-muted'
-								}`}
-							>
-
-								<svg
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="1.6"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									class="h-5 w-5"
-									aria-hidden="true"
-								>
-									<path d="m3 17 6-7 5 4 7-9" />
-									<circle cx="3" cy="17" r="1" />
-									<circle cx="9" cy="10" r="1" />
-									<circle cx="14" cy="14" r="1" />
-									<circle cx="21" cy="5" r="1" />
-								</svg>
-
-							</button>
-
-							<button
-								type="button"
-								onclick={() => chartType = 'bar'}
-								aria-label={translate(
-									'Balkendiagramm',
-									'Bar chart',
-									'Grafik me shtylla'
-								)}
-								aria-pressed={chartType === 'bar'}
-								class={`flex h-8 w-10 items-center justify-center rounded transition-colors ${
-									chartType === 'bar'
-										? 'bg-accent-light text-primary'
-										: 'text-secondary-text hover:bg-surface-muted'
-								}`}
-							>
-
-								<svg
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="1.7"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									class="h-5 w-5"
-									aria-hidden="true"
-								>
-									<path d="M5 19V12M10 19V5M15 19V9M20 19V3" />
-								</svg>
-
-							</button>
-
-						</div>
-
-					</div>
-
-					<!-- DIAGRAMM -->
-
-					{#if visibleHistory.some(
-						(row) => activeSensors.some(
-							(sensor) => hasValue(row[sensor.key])
-						)
-					)}
-
-						<div class="relative h-[280px] w-full xl:h-[320px]">
-
-							<canvas
-								use:chartAction={createChartConfig(
-									visibleHistory,
-									activeSensors,
-									chartType,
-									period,
-									chartEnd,
-									showLimits,
-									primarySensor
-								)}
-								role="img"
-								aria-label={activeSensor.label}
-							></canvas>
-
-						</div>
-
-					{:else}
-
-						<div class="flex h-[280px] flex-col items-center justify-center gap-3 xl:h-[320px]">
-
-							<svg
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.3"
-								class="h-8 w-8 text-secondary-text"
-								aria-hidden="true"
-							>
-								<path d="M3 3v18h18" />
-								<path d="m6 15 4-5 4 3 6-7" />
-							</svg>
-
-							<p class="text-xs text-secondary-text">
-
-								{translate(
-									'Keine Messwerte im ausgewählten Zeitraum.',
-									'No readings in the selected time range.',
-									'Nuk ka matje në periudhën e zgjedhur.'
-								)}
-
-							</p>
-
-						</div>
-
-					{/if}
-
-				</section>
-
-				<!-- UNTERER BEREICH -->
-
-				<div class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,2.3fr)_minmax(220px,1fr)]">
-
-					<!-- EINGEHENDE MESSWERTE -->
-
-					<section class="min-w-0 overflow-hidden rounded-lg border border-border bg-surface">
-
-						<div class="flex items-center justify-between gap-3 px-4 py-4">
-
-							<div class="flex items-center gap-2.5">
-
-								<span class="text-primary">
-									{@render sensorIcon('soil', 'h-6 w-6')}
-								</span>
-
-								<h2 class="text-sm font-semibold">
-
-									{translate(
-										'Eingehende Messwerte',
-										'Incoming measurements',
-										'Matjet hyrëse'
-									)}
-
-									{#if isLive}
-										(Live)
-									{/if}
-
-								</h2>
-
-							</div>
-
-							<a
-								href="/verlauf"
-								class="shrink-0 text-[11px] font-medium text-primary hover:underline"
-							>
-
-								{m.header_history()} →
-
-							</a>
-
-						</div>
-
-						<div class="overflow-x-auto px-3 pb-3">
-
-							<table class="w-full whitespace-nowrap text-left text-[11px]">
-
-								<thead class="bg-surface-muted text-primary-text">
-
-									<tr>
-
-										<th scope="col" class="rounded-l px-2.5 py-2 font-medium">
-
-											{translate(
-												'Zeit',
-												'Time',
-												'Koha'
-											)}
-
-										</th>
-
-										{#each sensors as sensor}
-
-											<th scope="col" class="px-2 py-2 text-right font-medium">
-												{sensor.short}
-											</th>
-
-										{/each}
-
-									</tr>
-
-								</thead>
-
-								<tbody>
-
-									{#each recentMeasurements as row, index}
-
-										<tr
-											class={`border-b border-divider last:border-0 ${
-												index === 0
-													? 'bg-accent-light'
-													: 'hover:bg-surface-muted/50'
-											}`}
-										>
-
-											<td class="px-2.5 py-2.5 font-medium tabular-nums">
-												{formatTime(row.measured_at, true)}
-											</td>
-
-											{#each sensors as sensor}
-
-												<td class="px-2 py-2.5 text-right tabular-nums">
-
-													{#if sensor.key === 'dli_est_mol'}
-
-														{formatValue(row[sensor.key])}
-
-													{:else}
-
-														{formatSensorValue(
-															row[sensor.key],
-															sensor
-														)}
-
-													{/if}
-
-												</td>
-
-											{/each}
-
-										</tr>
-
-									{:else}
-
-										<tr>
-
-											<td colspan="7" class="py-8 text-center text-secondary-text">
-
-												{translate(
-													'Keine Messwerte verfügbar.',
-													'No measurements available.',
-													'Nuk ka matje të disponueshme.'
+								<div class="mt-1 flex items-center gap-2 text-xs">
+
+									<span class={`h-2 w-2 rounded-full ${
+										statusIsFresh &&
+										valid(actuator.value) &&
+										actuator.value > 0
+											? 'bg-success'
+											: 'bg-inactive'
+									}`}></span>
+
+									<span class="text-secondary-text">
+
+										{!statusIsFresh || !valid(actuator.value)
+											? translate(
+												'Unbekannt',
+												'Unknown',
+												'E panjohur'
+											)
+											: actuator.value > 0
+												? translate(
+													'Aktiv',
+													'Active',
+													'Aktiv'
+												)
+												: translate(
+													'Inaktiv',
+													'Inactive',
+													'Joaktiv'
 												)}
 
-											</td>
-
-										</tr>
-
-									{/each}
-
-								</tbody>
-
-							</table>
-
-						</div>
-
-					</section>
-
-					<!-- SYSTEMSTATUS -->
-
-					<section class="rounded-lg border border-border bg-surface p-4">
-
-						<div class="flex items-center gap-3 border-b border-border pb-3">
-
-							<span class="text-primary">
-								{@render sensorIcon('leaf', 'h-7 w-7')}
-							</span>
-
-							<h2 class="text-sm font-semibold">
-
-								{translate(
-									'Systemstatus',
-									'System status',
-									'Gjendja e sistemit'
-								)}
-
-							</h2>
-
-						</div>
-
-						<div class="divide-y divide-divider">
-
-							<!-- SENSOREN -->
-
-							<div class="flex items-center justify-between gap-2 py-4">
-
-								<p class="text-xs">
-
-									{translate(
-										'Sensoren',
-										'Sensors',
-										'Sensorët'
-									)}
-
-								</p>
-
-								{@render statusIndicator(sensorSystemStatus)}
-
-							</div>
-
-							<!-- DATENÜBERTRAGUNG -->
-
-							<div class="flex items-center justify-between gap-2 py-4">
-
-								<p class="text-xs">
-
-									{translate(
-										'Datenübertragung',
-										'Data transmission',
-										'Transmetimi i të dhënave'
-									)}
-
-								</p>
-
-								{@render statusIndicator(
-									connectionError
-										? 'fault'
-										: isLive
-											? 'ok'
-											: 'unknown'
-								)}
-
-							</div>
-
-							<!-- AKTUALISIERUNG -->
-
-							<div class="flex items-center justify-between gap-2 py-4">
-
-								<p class="text-xs">
-
-									{translate(
-										'Aktualisierung',
-										'Refresh',
-										'Përditësimi'
-									)}
-
-									(5 s)
-
-								</p>
-
-								<div class="flex items-center gap-2">
-
-									<span
-										class={`h-2 w-2 rounded-full ${
-											autoRefresh
-												? 'bg-success'
-												: 'bg-inactive'
-										}`}
-									></span>
-
-									<span
-										class={`text-xs font-semibold ${
-											autoRefresh
-												? 'text-success'
-												: 'text-secondary-text'
-										}`}
-									>
-
-										{autoRefresh
-											? translate('Aktiv', 'Active', 'Aktiv')
-											: translate('Pausiert', 'Paused', 'Në pauzë')}
-
 									</span>
 
 								</div>
@@ -2293,31 +1181,501 @@
 
 						</div>
 
-						<div class="rounded-md bg-surface-muted px-3 py-2.5">
+						<div class="mt-4 flex items-center justify-between gap-3">
 
-							<p class="text-[10px] text-secondary-text">
+							<div class="h-2 flex-1 overflow-hidden rounded-full bg-surface-muted">
+
+								{#if statusIsFresh && valid(actuator.value)}
+
+									<div
+										class="h-full rounded-full transition-all"
+										style={`width: ${Math.max(
+											0,
+											Math.min(100, actuator.value)
+										)}%; background-color: ${actuator.color}`}
+									></div>
+
+								{/if}
+
+							</div>
+
+							<span class="text-sm font-semibold tabular-nums">
+
+								{statusIsFresh
+									? formatValue(actuator.value, '%', 0)
+									: '–'}
+
+							</span>
+
+						</div>
+
+					</div>
+
+				{/each}
+
+				<!-- BEWÄSSERUNG -->
+
+				<div class="rounded-lg border border-border p-4">
+
+					<div class="flex items-center gap-3">
+
+						<div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-humidity-light text-humidity">
+
+							{@render icon('humidity', 'h-6 w-6')}
+
+						</div>
+
+						<div>
+
+							<p class="text-sm font-semibold">
 
 								{translate(
-									'Letzter Datenabruf',
-									'Last data refresh',
-									'Marrja e fundit e të dhënave'
+									'Bewässerung',
+									'Irrigation',
+									'Ujitja'
 								)}
 
 							</p>
 
-							<p class="mt-1 text-xs font-medium tabular-nums">
-								{formatTime(lastRefresh, true)}
+							<p class="mt-1 text-xs text-secondary-text">
+
+								{translate(
+									'Pumpenlaufzeit',
+									'Pump duration',
+									'Kohëzgjatja e pompës'
+								)}
+
 							</p>
 
 						</div>
 
-					</section>
+					</div>
+
+					<p class="mt-4 text-sm font-semibold tabular-nums">
+
+						{valid(status?.pump_water_ms)
+							? formatValue(
+								Number(status.pump_water_ms) / 1000,
+								's'
+							)
+							: '–'}
+
+					</p>
+
+					<p class="mt-1 text-[10px] text-secondary-text">
+
+						{translate(
+							'Zuletzt gemeldeter Wert',
+							'Last reported value',
+							'Vlera e fundit e raportuar'
+						)}
+
+					</p>
 
 				</div>
 
 			</div>
 
-		</div>
+		</section>
+
+		<!-- WACHSTUMSBEDINGUNGEN -->
+
+		<section class="mt-4 rounded-lg border border-border bg-surface p-5">
+
+			<div class="mb-5 flex items-center gap-3">
+
+				<span class="text-primary">
+
+					{@render icon('leaf', 'h-6 w-6')}
+
+				</span>
+
+				<div>
+
+					<h2 class="text-lg font-semibold tracking-tight">
+
+						{translate(
+							'Wachstumsbedingungen',
+							'Growing conditions',
+							'Kushtet e rritjes'
+						)}
+
+					</h2>
+
+					<p class="mt-1 text-xs text-secondary-text">
+
+						{translate(
+							'Licht, Wasser, Nährstoffe und Pflanzenklima.',
+							'Light, water, nutrients and plant climate.',
+							'Drita, uji, lëndët ushqyese dhe klima e bimës.'
+						)}
+
+					</p>
+
+				</div>
+
+			</div>
+
+			<div class="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
+
+				<!-- LICHTVERSORGUNG -->
+
+				<div class="min-w-0 xl:border-r xl:border-border xl:pr-5">
+
+					<div class="flex items-center gap-2">
+
+						<span class="text-light">
+
+							{@render icon('light')}
+
+						</span>
+
+						<h3 class="text-sm font-semibold">
+
+							{translate(
+								'Lichtversorgung',
+								'Light supply',
+								'Furnizimi me dritë'
+							)}
+
+						</h3>
+
+					</div>
+
+					<!-- DLI HALBKREIS -->
+
+					<div class="relative mx-auto mt-5 max-w-[220px]">
+
+						<svg
+							viewBox="0 0 220 125"
+							class="w-full"
+							role="img"
+							aria-label="DLI"
+						>
+
+							<path
+								d="M20 110 A90 90 0 0 1 200 110"
+								fill="none"
+								stroke="#E1E5DC"
+								stroke-width="15"
+								stroke-linecap="round"
+							/>
+
+							{#if dliProgress !== null}
+
+								<path
+									d="M20 110 A90 90 0 0 1 200 110"
+									fill="none"
+									stroke="#758F52"
+									stroke-width="15"
+									stroke-linecap="round"
+									pathLength="100"
+									stroke-dasharray={`${dliProgress} 100`}
+								/>
+
+							{/if}
+
+						</svg>
+
+						<div class="absolute inset-x-0 bottom-2 text-center">
+
+							<p class="text-[30px] font-semibold leading-tight tracking-tight tabular-nums">
+
+								{formatValue(latest?.dli_est_mol)}
+
+							</p>
+
+							<p class="mt-1 text-xs text-secondary-text">
+
+								{m.dashboard_dli_unit()}
+
+							</p>
+
+							{#if dliProgress !== null}
+
+								<p class="mt-1 text-xs font-medium text-primary">
+
+									{formatValue(dliProgress, '%', 0)}
+
+								</p>
+
+							{/if}
+
+						</div>
+
+					</div>
+
+					<div class="mt-3 text-center">
+
+						<p class="text-xs font-medium">
+
+							{translate(
+								'Letzter DLI-Messwert',
+								'Latest DLI reading',
+								'Matja e fundit DLI'
+							)}
+
+						</p>
+
+						<p class="mt-1 text-[11px] text-secondary-text">
+
+							{dliTarget
+								? `${translate(
+									'Tagesziel',
+									'Daily target',
+									'Synimi ditor'
+								)}: ${dliTarget}`
+								: translate(
+									'Tagesziel noch nicht festgelegt',
+									'Daily target not yet configured',
+									'Synimi ditor nuk është përcaktuar'
+								)}
+
+						</p>
+
+					</div>
+
+				</div>
+
+				<!-- WASSER UND NÄHRSTOFFE -->
+
+				{#each resources as resource}
+
+					<div class="min-w-0 xl:border-r xl:border-border xl:pr-5">
+
+						<div class="flex items-center gap-2">
+
+							<span style={`color: ${resource.color}`}>
+
+								{@render icon(resource.icon)}
+
+							</span>
+
+							<h3 class="text-sm font-semibold">
+
+								{resource.label}
+
+							</h3>
+
+						</div>
+
+						<div class="mt-5 flex flex-col items-center">
+
+							<p class="text-[28px] font-semibold tracking-tight tabular-nums">
+
+								– <span class="text-base font-medium text-secondary-text">ml</span>
+
+							</p>
+
+							<p class="mt-1 text-xs text-secondary-text">
+
+								{translate(
+									'Menge nicht verfügbar',
+									'Volume unavailable',
+									'Sasia nuk është e disponueshme'
+								)}
+
+							</p>
+
+							<div class="relative mt-4 h-[72px] w-full max-w-[200px] overflow-hidden rounded-md border border-border bg-surface-muted/50">
+
+								<div class="absolute inset-0 flex items-center justify-center">
+
+									<span style={`color: ${resource.color}`}>
+
+										{@render icon(resource.icon, 'h-8 w-8')}
+
+									</span>
+
+								</div>
+
+								<div class="absolute inset-x-0 bottom-0 h-3 border-t border-border bg-surface-muted"></div>
+
+							</div>
+
+						</div>
+
+						<div class="mt-4 text-center">
+
+							<p class="text-xs text-secondary-text">
+
+								{translate(
+									'Gemeldete Pumpenlaufzeit',
+									'Reported pump duration',
+									'Kohëzgjatja e raportuar'
+								)}
+
+							</p>
+
+							<p class="mt-1 text-sm font-semibold tabular-nums">
+
+								{valid(resource.duration)
+									? formatValue(
+										Number(resource.duration) / 1000,
+										's'
+									)
+									: '–'}
+
+							</p>
+
+							<p class="mt-2 text-[11px] text-secondary-text">
+
+								{translate(
+									'Pumpenkalibrierung erforderlich',
+									'Pump calibration required',
+									'Nevojitet kalibrimi i pompës'
+								)}
+
+							</p>
+
+						</div>
+
+					</div>
+
+				{/each}
+
+				<!-- PFLANZENKLIMA -->
+
+				<div class="min-w-0">
+
+					<div class="flex items-center gap-2">
+
+						<span class="text-primary">
+
+							{@render icon('leaf')}
+
+						</span>
+
+						<h3 class="text-sm font-semibold">
+
+							{translate(
+								'Pflanzenklima',
+								'Plant climate',
+								'Klima e bimës'
+							)}
+
+						</h3>
+
+					</div>
+
+					<div class="mt-5 space-y-3">
+
+						{#each climateSensors as sensor}
+
+							<div class="rounded-md border border-border p-3">
+
+								<div class="flex items-center justify-between gap-2">
+
+									<div class="flex items-center gap-2">
+
+										<span style={`color: ${sensor.color}`}>
+
+											{@render icon(sensor.icon)}
+
+										</span>
+
+										<span class="text-[11px] font-medium">
+
+											{sensor.label}
+
+										</span>
+
+									</div>
+
+									<p class="whitespace-nowrap text-lg font-semibold tabular-nums">
+
+										{formatValue(
+											latest?.[sensor.key],
+											sensor.unit
+										)}
+
+									</p>
+
+								</div>
+
+								<div class="mt-3">
+
+									{@render rangeBar(sensor)}
+
+								</div>
+
+								<p class="mt-1 text-[10px] text-secondary-text">
+
+									{translate(
+										'Zielbereich',
+										'Target range',
+										'Intervali i synuar'
+									)}:
+
+									{sensor.range[0]}–{sensor.range[1]}
+									{sensor.unit}
+
+								</p>
+
+							</div>
+
+						{/each}
+
+					</div>
+
+					<div class={`mt-3 flex items-center gap-2 rounded-md px-3 py-3 text-xs font-medium ${
+						climateStatus === 'optimal'
+							? 'bg-success-light text-success'
+							: climateStatus === 'warning'
+								? 'bg-warning-light text-warning'
+								: 'bg-surface-muted text-secondary-text'
+					}`}>
+
+						{@render icon(
+							climateStatus === 'optimal' ? 'check' : 'info',
+							'h-4 w-4 shrink-0'
+						)}
+
+						{climateStatus === 'optimal'
+							? translate(
+								'Luftklima im Zielbereich',
+								'Air climate within target range',
+								'Klima brenda intervalit'
+							)
+							: climateStatus === 'warning'
+								? translate(
+									'Abweichung vom Zielbereich',
+									'Outside target range',
+									'Jashtë intervalit'
+								)
+								: translate(
+									'Klima derzeit nicht bewertbar',
+									'Climate currently not evaluated',
+									'Klima aktualisht nuk mund të vlerësohet'
+								)}
+
+					</div>
+
+				</div>
+
+			</div>
+
+			<div class="mt-5 flex items-start gap-2 border-t border-border pt-4 text-[11px] leading-relaxed text-secondary-text">
+
+				<span class="shrink-0">
+
+					{@render icon('info', 'h-4 w-4')}
+
+				</span>
+
+				<p>
+
+					{translate(
+						'Die Zielbereiche sind vorläufig. Die tatsächliche Wasser- und Nährstoffaufnahme der Pflanze wird nicht direkt gemessen.',
+						'Target ranges are provisional. Actual water and nutrient uptake by the plant is not directly measured.',
+						'Intervalet e synuara janë paraprake. Përthithja e ujit dhe lëndëve ushqyese nga bima nuk matet drejtpërdrejt.'
+					)}
+
+				</p>
+
+			</div>
+
+		</section>
 
 	</main>
 

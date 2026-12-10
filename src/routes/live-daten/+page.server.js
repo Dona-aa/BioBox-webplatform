@@ -1,37 +1,67 @@
-export async function load({ fetch }) {
-	const response = await fetch('/api/v1/telemetry');
+import { db } from '$lib/server/db.js';
 
-	if (!response.ok) {
-		return {
-			latest: null,
-			history: [],
-			connectionError: response.status !== 404
-		};
+export async function load({ fetch }) {
+	let latest = null;
+	let status = null;
+	let camera = null;
+	let connectionError = false;
+
+	// Aktuelle Sensorwerte
+	try {
+		const response = await fetch('/api/v1/telemetry');
+
+		if (response.ok) {
+			latest = await response.json();
+		} else if (response.status !== 404) {
+			connectionError = true;
+		}
+	} catch {
+		connectionError = true;
 	}
 
-	const latest = await response.json();
+	// Aktueller Aktorenstatus
+	try {
+		const response = await fetch('/api/v1/status');
 
-	const now = Date.now();
-	const measuredAt = new Date(latest.measured_at).getTime();
+		if (response.ok) {
+			const result = await response.json();
 
-	const end = now - measuredAt > 120000 ? measuredAt : now;
+			if (!latest || result.device_id === latest.device_id) {
+				status = result;
+			}
+		}
+	} catch (error) {
+		console.error('Statusdaten konnten nicht geladen werden:', error);
+	}
 
-	const from = new Date(end - 60 * 60 * 1000).toISOString();
-	const to = new Date(end).toISOString();
+	// Letztes Kamerabild
+	try {
+		const [rows] = await db.execute(`
+			SELECT
+				images.id,
+				images.captured_at,
+				images.file_name,
+				images.file_path
+			FROM images
+			JOIN devices ON devices.id = images.device_id
+			WHERE (? IS NULL OR devices.device_code = ?)
+			ORDER BY images.captured_at DESC
+			LIMIT 1
+		`, [
+			latest?.device_id ?? status?.device_id ?? null,
+			latest?.device_id ?? status?.device_id ?? null
+		]);
 
-	const historyResponse = await fetch(
-		`/api/v1/telemetry?from=${from}&to=${to}`
-	);
+		camera = rows[0] ?? null;
 
-	const history = historyResponse.ok
-		? await historyResponse.json()
-		: [];
+	} catch (error) {
+		console.error('Kamerabild konnte nicht geladen werden:', error);
+	}
 
 	return {
 		latest,
-		history: history.filter(
-			(row) => row.device_id === latest.device_id
-		),
-		connectionError: !historyResponse.ok
+		status,
+		camera,
+		connectionError
 	};
 }
