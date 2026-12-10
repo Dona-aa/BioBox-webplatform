@@ -67,6 +67,30 @@ export async function POST({ request }) {
 		);
 	}
 
+	const capturedAt = capturedDate
+		.toISOString()
+		.slice(0, 23)
+		.replace('T', ' ');
+
+	// Prüfen, ob das Bild bereits vorhanden ist
+	const [existingImages] = await db.execute(
+		`SELECT id, file_path
+		 FROM images
+		 WHERE device_id = ?
+		   AND captured_at = ?
+		 LIMIT 1`,
+		[devices[0].id, capturedAt]
+	);
+
+	if (existingImages.length > 0) {
+		return json({
+			message: 'Bild bereits vorhanden.',
+			image_id: existingImages[0].id,
+			image_url: existingImages[0].file_path
+		});
+	}
+
+	// Neues Bild speichern
 	const extension = image.type === 'image/png' ? 'png' : 'jpg';
 
 	const fileName = `${Date.now()}-${randomUUID()}.${extension}`;
@@ -91,11 +115,6 @@ export async function POST({ request }) {
 	await writeFile(filePath, imageBuffer);
 
 	const browserPath = `/uploads/plants/${fileName}`;
-
-	const capturedAt = capturedDate
-		.toISOString()
-		.slice(0, 23)
-		.replace('T', ' ');
 
 	const [result] = await db.execute(
 		`INSERT INTO images (
