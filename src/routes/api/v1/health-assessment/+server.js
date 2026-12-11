@@ -43,7 +43,7 @@ const categories = {
 
 // Gesundheitskategorie ermitteln
 function getCategory(value) {
-	if (categories[value]) {
+	if (Object.hasOwn(categories, value)) {
 		return categories[value];
 	}
 
@@ -114,7 +114,7 @@ export async function POST({ request }) {
 		health_status != null &&
 		(
 			typeof health_status !== 'string' ||
-			health_status.length > 50
+			health_status.length > 255
 		)
 	) {
 		return json(
@@ -145,7 +145,9 @@ export async function POST({ request }) {
 			)
 		) {
 			return json(
-				{ error: 'Gesundheitswerte müssen zwischen 0 und 100 liegen.' },
+				{
+					error: 'Gesundheitswerte müssen zwischen 0 und 100 liegen.'
+				},
 				{ status: 400 }
 			);
 		}
