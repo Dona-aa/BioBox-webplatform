@@ -1,6 +1,7 @@
 export async function load({ fetch }) {
 	let status = null;
 	let latest = null;
+	let targets = null;
 	let connectionError = false;
 
 	try {
@@ -30,9 +31,20 @@ export async function load({ fetch }) {
 		console.error('Sensordaten konnten nicht geladen werden:', error);
 	}
 
+	try {
+		const response = await fetch('/api/v1/control-targets');
+
+		if (response.ok) {
+			targets = await response.json();
+		}
+	} catch (error) {
+		console.error('Zielwerte konnten nicht geladen werden:', error);
+	}
+
 	return {
 		status,
 		latest,
+		targets,
 		connectionError
 	};
 }

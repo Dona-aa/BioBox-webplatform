@@ -13,8 +13,10 @@
 
 	let currentTime = $state(Date.now());
 	let lastRefresh = $state(null);
+
 	let updating = $state(false);
 	let sending = $state(false);
+	let savingTarget = $state(false);
 	let refreshError = $state(false);
 
 	let commandMessage = $state('');
@@ -36,9 +38,7 @@
 		nutrient: 10
 	});
 
-	let selectedMode = $derived(
-		requestedMode ?? status?.mode
-	);
+	let selectedMode = $derived(requestedMode ?? status?.mode);
 
 	let isManual = $derived(selectedMode === 'MANUAL');
 	let isAuto = $derived(selectedMode === 'AUTO');
@@ -64,10 +64,7 @@
 	let refreshAge = $derived(
 		lastRefresh === null
 			? null
-			: Math.max(
-				0,
-				Math.floor((currentTime - lastRefresh) / 1000)
-			)
+			: Math.max(0, Math.floor((currentTime - lastRefresh) / 1000))
 	);
 
 	// SPRACHEN UND FORMATIERUNG
@@ -289,30 +286,102 @@
 
 	let targets = $derived([
 		{
+			field: 'air_temp_target_c',
 			icon: 'temperature',
 			label: t('Lufttemperatur', 'Air temperature', 'Temperatura e ajrit'),
-			value: '– °C',
-			range: '(20,0 – 28,0 °C)'
+			value: data.targets?.air_temp_target_c,
+			unit: '°C',
+			min: 20,
+			max: 28,
+			step: 0.5,
+			range: '(20 – 28 °C)'
 		},
 		{
+			field: 'air_humidity_target_pct',
 			icon: 'drop',
 			label: t('Luftfeuchtigkeit', 'Air humidity', 'Lagështia e ajrit'),
-			value: '– %',
+			value: data.targets?.air_humidity_target_pct,
+			unit: '%',
+			min: 50,
+			max: 70,
+			step: 1,
 			range: '(50 – 70 %)'
 		},
 		{
+			field: 'soil_moisture_target_pct',
 			icon: 'soil',
 			label: t('Bodenfeuchte', 'Soil moisture', 'Lagështia e tokës'),
-			value: '– %',
-			range: '–'
+			value: data.targets?.soil_moisture_target_pct,
+			unit: '%',
+			min: 30,
+			max: 60,
+			step: 1,
+			range: '(30 – 60 %)'
 		},
 		{
+			field: 'dli_target_mol',
 			icon: 'leaf',
 			label: t('DLI-Tagesziel', 'Daily DLI target', 'Objektivi ditor DLI'),
-			value: '– mol/m²·d',
-			range: '–'
+			value: data.targets?.dli_target_mol,
+			unit: 'mol/m²·d',
+			min: 16,
+			max: 20,
+			step: 0.5,
+			range: '(16 – 20)'
 		}
 	]);
+
+	// Zielwert ändern und speichern
+
+	async function changeTarget(target, direction) {
+		if (!testMode || savingTarget || !valid(target.value)) return;
+
+		const value = Number(target.value) + target.step * direction;
+
+		if (value < target.min || value > target.max) return;
+
+		savingTarget = true;
+
+		try {
+			const response = await fetch('/api/v1/control-targets', {
+				method: 'PATCH',
+				headers: {
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					field: target.field,
+					value: value
+				})
+			});
+
+			const result = await response.json();
+
+			if (!response.ok || result.test_only !== true) {
+				throw new Error('Speichern fehlgeschlagen');
+			}
+
+			await invalidateAll();
+
+			commandError = false;
+			commandMessage = t(
+				'Zielwert wurde gespeichert.',
+				'Target value saved.',
+				'Vlera e synuar u ruajt.'
+			);
+
+		} catch (error) {
+			console.error(error);
+
+			commandError = true;
+			commandMessage = t(
+				'Zielwert konnte nicht gespeichert werden.',
+				'Target value could not be saved.',
+				'Vlera e synuar nuk mund të ruhej.'
+			);
+		} finally {
+			savingTarget = false;
+		}
+	}
 
 	// ZEITPLÄNE
 
@@ -344,7 +413,7 @@
 	// STATUS AKTUALISIEREN
 
 	async function updateStatus() {
-		if (updating || sending) return;
+		if (updating || sending || savingTarget) return;
 
 		updating = true;
 
@@ -379,20 +448,17 @@
 		commandError = false;
 
 		try {
-			const response = await fetch(
-				'/api/v1/actuators/command',
-				{
-					method: 'POST',
-					headers: {
-						'Content-Type': 'application/json'
-					},
-					body: JSON.stringify({
-						component,
-						action,
-						value
-					})
-				}
-			);
+			const response = await fetch('/api/v1/actuators/command', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					component,
+					action,
+					value
+				})
+			});
 
 			const result = await response.json();
 
@@ -401,9 +467,7 @@
 				result.test_only !== true ||
 				result.status !== 'cancelled'
 			) {
-				throw new Error(
-					result.error ?? 'Testbefehl fehlgeschlagen'
-				);
+				throw new Error(result.error ?? 'Testbefehl fehlgeschlagen');
 			}
 
 			commands = [
@@ -435,7 +499,6 @@
 			);
 
 			console.error(error);
-
 			return false;
 
 		} finally {
@@ -663,6 +726,7 @@
 				</span>
 
 				<div class="flex items-center gap-2 text-[12px]">
+
 					<span class="text-secondary-text">
 						{t('Letzter Status', 'Last status', 'Gjendja e fundit')}:
 					</span>
@@ -670,11 +734,13 @@
 					<span class="font-semibold tabular-nums">
 						{formatDateTime(status?.reported_at)}
 					</span>
+
 				</div>
 
 				<div class="flex items-center gap-3 rounded-lg border border-border bg-surface px-4 py-2.5">
 
 					<div class="flex items-center gap-2">
+
 						<span class={`h-2.5 w-2.5 rounded-full ${
 							isOnline ? 'bg-success' : 'bg-inactive'
 						}`}></span>
@@ -684,6 +750,7 @@
 						}`}>
 							{isOnline ? 'Online' : 'Offline'}
 						</span>
+
 					</div>
 
 					<div class="h-5 w-px bg-border"></div>
@@ -700,9 +767,17 @@
 						)}
 
 						{updating
-							? t('Aktualisierung...', 'Refreshing...', 'Duke përditësuar...')
+							? t(
+								'Aktualisierung...',
+								'Refreshing...',
+								'Duke përditësuar...'
+							)
 							: refreshError || data.connectionError
-								? t('Aktualisierung fehlgeschlagen', 'Refresh failed', 'Përditësimi dështoi')
+								? t(
+									'Aktualisierung fehlgeschlagen',
+									'Refresh failed',
+									'Përditësimi dështoi'
+								)
 								: refreshAge === null
 									? '–'
 									: t(
@@ -713,7 +788,9 @@
 					</button>
 
 				</div>
+
 			</div>
+
 		</div>
 
 		<!-- BEFEHLSRÜCKMELDUNG -->
@@ -739,6 +816,7 @@
 			<div class="grid grid-cols-1 items-center gap-4 md:grid-cols-2 xl:grid-cols-[230px_1fr_1fr_0.85fr]">
 
 				<div class="flex items-center gap-3 px-2">
+
 					<span class="text-primary">
 						{@render icon('settings', 'h-7 w-7')}
 					</span>
@@ -746,6 +824,7 @@
 					<h2 class="text-lg font-semibold">
 						{t('Betriebsmodus', 'Operating mode', 'Modaliteti')}
 					</h2>
+
 				</div>
 
 				<!-- AUTOMATISCH -->
@@ -761,11 +840,13 @@
 							: 'border-border bg-surface hover:bg-surface-muted'
 					}`}
 				>
+
 					<span class={isAuto ? 'text-primary' : 'text-secondary-text'}>
 						{@render icon('gear', 'h-8 w-8')}
 					</span>
 
 					<div>
+
 						<p class="text-[16px] font-semibold">
 							{t('Automatisch', 'Automatic', 'Automatik')}
 						</p>
@@ -777,7 +858,9 @@
 								'Rregullon klimën, dritën dhe furnizimin sipas objektivave dhe orareve.'
 							)}
 						</p>
+
 					</div>
+
 				</button>
 
 				<!-- MANUELL -->
@@ -793,11 +876,13 @@
 							: 'border-border bg-surface hover:bg-surface-muted'
 					}`}
 				>
+
 					<span class={isManual ? 'text-primary' : 'text-secondary-text'}>
 						{@render icon('hand', 'h-8 w-8')}
 					</span>
 
 					<div>
+
 						<p class="text-[16px] font-semibold">
 							{t('Manuell', 'Manual', 'Manual')}
 						</p>
@@ -809,7 +894,9 @@
 								'Kontroll i drejtpërdrejtë i aktuatorëve.'
 							)}
 						</p>
+
 					</div>
+
 				</button>
 
 				<!-- NOT-AUS -->
@@ -821,22 +908,35 @@
 						emergencyActive ? 'ring-2 ring-danger/30' : ''
 					}`}
 				>
+
 					{@render icon('warning', 'h-8 w-8 shrink-0')}
 
 					<div>
+
 						<p class="text-[16px] font-semibold">
 							{t('Not-Aus', 'Emergency stop', 'Ndalim emergjent')}
 						</p>
 
 						<p class="mt-0.5 text-[12px] leading-4">
 							{emergencyActive
-								? t('Not-Aus aktiv', 'Emergency stop active', 'Ndalimi emergjent aktiv')
-								: t('Noch nicht verfügbar', 'Not available yet', 'Ende jo i disponueshëm')}
+								? t(
+									'Not-Aus aktiv',
+									'Emergency stop active',
+									'Ndalimi emergjent aktiv'
+								)
+								: t(
+									'Noch nicht verfügbar',
+									'Not available yet',
+									'Ende jo i disponueshëm'
+								)}
 						</p>
+
 					</div>
+
 				</button>
 
 			</div>
+
 		</section>
 
 		<!-- AKTOREN -->
@@ -865,12 +965,14 @@
 							() => toggleActuator(actuator),
 							actuator.name
 						)}
+
 					</div>
 
 					<div class="mt-6 flex items-center justify-between gap-2 text-[13px]">
 
 						<span>
 							{actuator.label}
+
 							<span class="text-[10px] text-secondary-text">
 								({t('Soll', 'Target', 'Synimi')})
 							</span>
@@ -879,6 +981,7 @@
 						<span class="font-semibold tabular-nums">
 							{getPower(actuator)} %
 						</span>
+
 					</div>
 
 					<div class="mt-3">
@@ -886,9 +989,11 @@
 					</div>
 
 					<div class="mt-auto pt-5">
+
 						<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md bg-surface-muted/60 px-2.5 py-2.5">
 
 							{#each actuator.details as detail}
+
 								<div class="flex items-center gap-1.5 text-[10px]">
 
 									<span class="text-secondary-text">
@@ -906,9 +1011,11 @@
 									</span>
 
 								</div>
+
 							{/each}
 
 						</div>
+
 					</div>
 
 				</section>
@@ -930,6 +1037,7 @@
 						<h2 class="text-[16px] font-semibold tracking-tight">
 							{pump.name}
 						</h2>
+
 					</div>
 
 					<div class="mt-5 flex items-center justify-between gap-2">
@@ -944,10 +1052,13 @@
 							disabled={!manualAvailable}
 							class="w-24 rounded-md border border-border bg-surface px-2.5 py-1.5 text-[13px] disabled:cursor-not-allowed"
 						>
+
 							{#each durations as duration}
 								<option value={duration}>{duration} s</option>
 							{/each}
+
 						</select>
+
 					</div>
 
 					<button
@@ -961,6 +1072,7 @@
 					</button>
 
 					<div class="mt-auto pt-3">
+
 						<div class="flex flex-wrap items-center gap-2 rounded-md bg-surface-muted/60 px-2.5 py-2.5 text-[10px]">
 
 							<span class="text-secondary-text">
@@ -976,11 +1088,13 @@
 							</span>
 
 						</div>
+
 					</div>
 
 				</section>
 
 			{/each}
+
 		</div>
 
 		<!-- ZIELWERTE UND ZEITPLÄNE -->
@@ -1012,13 +1126,14 @@
 					<span
 						class="text-secondary-text"
 						title={t(
-							'Zielwertregelung noch nicht angebunden.',
-							'Target regulation not connected yet.',
-							'Rregullimi i objektivave ende nuk është lidhur.'
+							'Testzielwerte – Hardware noch nicht angebunden.',
+							'Test targets – hardware not connected yet.',
+							'Objektiva testuese – pajisja ende nuk është lidhur.'
 						)}
 					>
 						{@render icon('info', 'h-5 w-5')}
 					</span>
+
 				</div>
 
 				<div class="mt-4 divide-y divide-border/60">
@@ -1036,28 +1151,47 @@
 								<span class="text-[13px]">
 									{target.label}
 								</span>
+
 							</div>
 
 							<div class="flex h-8 items-center overflow-hidden rounded-md border border-border">
 
+								<!-- MINUS -->
+
 								<button
 									type="button"
-									disabled
+									onclick={() => changeTarget(target, -1)}
+									disabled={
+										!testMode ||
+										savingTarget ||
+										!valid(target.value) ||
+										Number(target.value) <= target.min
+									}
 									aria-label={`${target.label} -`}
-									class="flex h-full w-9 shrink-0 cursor-not-allowed items-center justify-center border-r border-border text-secondary-text"
+									class="flex h-full w-9 shrink-0 items-center justify-center border-r border-border text-secondary-text hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40"
 								>
 									{@render icon('minus', 'h-4 w-4')}
 								</button>
 
+								<!-- ZIELWERT -->
+
 								<span class="flex h-full flex-1 items-center justify-center whitespace-nowrap bg-surface-muted/40 px-2 text-[13px] font-semibold tabular-nums">
-									{target.value}
+									{formatValue(target.value, target.unit)}
 								</span>
+
+								<!-- PLUS -->
 
 								<button
 									type="button"
-									disabled
+									onclick={() => changeTarget(target, 1)}
+									disabled={
+										!testMode ||
+										savingTarget ||
+										!valid(target.value) ||
+										Number(target.value) >= target.max
+									}
 									aria-label={`${target.label} +`}
-									class="flex h-full w-9 shrink-0 cursor-not-allowed items-center justify-center border-l border-border text-secondary-text"
+									class="flex h-full w-9 shrink-0 items-center justify-center border-l border-border text-secondary-text hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40"
 								>
 									{@render icon('plus', 'h-4 w-4')}
 								</button>
@@ -1073,6 +1207,7 @@
 					{/each}
 
 				</div>
+
 			</section>
 
 			<!-- ZEITPLÄNE -->
@@ -1099,7 +1234,12 @@
 						class="flex cursor-not-allowed items-center gap-2 rounded-md bg-primary/45 px-4 py-2 text-[12px] font-medium text-white"
 					>
 						{@render icon('plus', 'h-4 w-4')}
-						{t('Zeitplan erstellen', 'Create schedule', 'Krijo orar')}
+
+						{t(
+							'Zeitplan erstellen',
+							'Create schedule',
+							'Krijo orar'
+						)}
 					</button>
 
 				</div>
@@ -1139,6 +1279,7 @@
 										<span class="text-[12px] font-medium">
 											{row.label}
 										</span>
+
 									</div>
 
 									<div class="h-full flex-1 border-b border-border/60"></div>
@@ -1160,19 +1301,35 @@
 							</div>
 
 						</div>
+
 					</div>
+
 				</div>
 
 				<div class="mt-4 flex flex-wrap items-center justify-center gap-6 text-[11px] text-secondary-text">
 
 					<div class="flex items-center gap-2">
+
 						<span class="h-3.5 w-7 rounded-sm bg-primary/30"></span>
-						{t('Aktiv (geplant)', 'Active (planned)', 'Aktiv (planifikuar)')}
+
+						{t(
+							'Aktiv (geplant)',
+							'Active (planned)',
+							'Aktiv (planifikuar)'
+						)}
+
 					</div>
 
 					<div class="flex items-center gap-2">
+
 						<span class="h-4 w-1 rounded-full bg-primary"></span>
-						{t('Ausführung (kurz)', 'Execution (short)', 'Ekzekutim (i shkurtër)')}
+
+						{t(
+							'Ausführung (kurz)',
+							'Execution (short)',
+							'Ekzekutim (i shkurtër)'
+						)}
+
 					</div>
 
 				</div>
@@ -1192,7 +1349,11 @@
 				</span>
 
 				<h2 class="text-lg font-semibold">
-					{t('Steuerungsprotokoll', 'Control log', 'Regjistri i kontrollit')}
+					{t(
+						'Steuerungsprotokoll',
+						'Control log',
+						'Regjistri i kontrollit'
+					)}
 				</h2>
 
 			</div>
@@ -1202,6 +1363,7 @@
 				<table class="w-full min-w-[550px] text-left text-[13px]">
 
 					<thead class="border-y border-border">
+
 						<tr>
 
 							<th class="w-[17%] px-2 py-2.5 font-semibold">
@@ -1221,6 +1383,7 @@
 							</th>
 
 						</tr>
+
 					</thead>
 
 					<tbody class="divide-y divide-border">
@@ -1240,6 +1403,7 @@
 								<td class="px-2 py-3">
 
 									<div class="flex items-center gap-2 text-secondary-text">
+
 										{@render icon('info', 'h-4 w-4')}
 
 										{t(
@@ -1247,6 +1411,7 @@
 											'Test · Not executed',
 											'Test · Pa ekzekutim'
 										)}
+
 									</div>
 
 								</td>
@@ -1260,6 +1425,7 @@
 						{:else}
 
 							<tr>
+
 								<td colspan="4" class="py-8 text-center">
 
 									<div class="flex flex-col items-center gap-2 text-secondary-text">
@@ -1277,14 +1443,19 @@
 									</div>
 
 								</td>
+
 							</tr>
 
 						{/each}
 
 					</tbody>
+
 				</table>
+
 			</div>
+
 		</section>
 
 	</main>
+
 </div>
