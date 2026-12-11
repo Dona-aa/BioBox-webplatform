@@ -2,7 +2,16 @@ import { json } from '@sveltejs/kit';
 import { db } from '$lib/server/db.js';
 
 export async function POST({ request }) {
-	const data = await request.json();
+	let data;
+
+	try {
+		data = await request.json();
+	} catch {
+		return json(
+			{ error: 'Ungültige JSON-Daten.' },
+			{ status: 400 }
+		);
+	}
 
 	const {
 		device_id,
@@ -14,7 +23,9 @@ export async function POST({ request }) {
 		ref_hue,
 		ref_yellow_pct,
 		ref_brown_pct
-	} = data;
+	} = data ?? {};
+
+	// Pflichtfelder überprüfen
 
 	if (!device_id) {
 		return json(
@@ -23,19 +34,52 @@ export async function POST({ request }) {
 		);
 	}
 
-	if (!first_image_id || !last_image_id) {
+	if (
+		!Number.isInteger(first_image_id) ||
+		first_image_id <= 0 ||
+		!Number.isInteger(last_image_id) ||
+		last_image_id <= 0
+	) {
 		return json(
-			{ error: 'Bild-IDs fehlen.' },
+			{ error: 'Ungültige Bild-IDs.' },
 			{ status: 400 }
 		);
 	}
 
-	if (!image_count) {
+	if (
+		!Number.isInteger(image_count) ||
+		image_count <= 0 ||
+		image_count > 65535
+	) {
 		return json(
-			{ error: 'image_count fehlt.' },
+			{ error: 'Ungültige Bildanzahl.' },
 			{ status: 400 }
 		);
 	}
+
+	// Referenzwerte überprüfen
+
+	const referenceValues = [
+		ref_greenness_index,
+		ref_saturation,
+		ref_hue,
+		ref_yellow_pct,
+		ref_brown_pct
+	];
+
+	if (
+		referenceValues.some(
+			value => typeof value !== 'number' ||
+				!Number.isFinite(value)
+		)
+	) {
+		return json(
+			{ error: 'Ungültige oder fehlende Referenzwerte.' },
+			{ status: 400 }
+		);
+	}
+
+	// Gerät suchen
 
 	const [devices] = await db.execute(
 		`SELECT id
@@ -52,6 +96,36 @@ export async function POST({ request }) {
 		);
 	}
 
+	const deviceId = devices[0].id;
+
+	// Zugehörigkeit der Referenzbilder überprüfen
+
+	const [images] = await db.execute(
+		`SELECT id
+		 FROM images
+		 WHERE device_id = ?
+		 AND id IN (?, ?)`,
+		[
+			deviceId,
+			first_image_id,
+			last_image_id
+		]
+	);
+
+	const expectedImageCount =
+		first_image_id === last_image_id ? 1 : 2;
+
+	if (images.length !== expectedImageCount) {
+		return json(
+			{
+				error: 'Referenzbilder fehlen oder gehören nicht zum Gerät.'
+			},
+			{ status: 400 }
+		);
+	}
+
+	// Referenz speichern oder vorhandene Referenz wiederverwenden
+
 	const [result] = await db.execute(
 		`INSERT INTO health_references (
 			device_id,
@@ -64,9 +138,11 @@ export async function POST({ request }) {
 			ref_yellow_pct,
 			ref_brown_pct
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON DUPLICATE KEY UPDATE
+			id = LAST_INSERT_ID(id)`,
 		[
-			devices[0].id,
+			deviceId,
 			first_image_id,
 			last_image_id,
 			image_count,
@@ -78,11 +154,8 @@ export async function POST({ request }) {
 		]
 	);
 
-	return json(
-		{
-			message: 'Gesundheitsreferenz wurde gespeichert.',
-			reference_id: result.insertId
-		},
-		{ status: 201 }
-	);
+	return json({
+		message: 'Gesundheitsreferenz ist verfügbar.',
+		reference_id: result.insertId
+	});
 }
