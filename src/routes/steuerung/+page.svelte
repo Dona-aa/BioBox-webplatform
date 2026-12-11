@@ -11,6 +11,7 @@
 	let status = $derived(data.status);
 	let latest = $derived(data.latest);
 	let schedules = $derived(data.schedules ?? []);
+	let commands = $derived(data.commands ?? []);
 
 	let currentTime = $state(Date.now());
 	let lastRefresh = $state(null);
@@ -23,7 +24,6 @@
 
 	let commandMessage = $state('');
 	let commandError = $state(false);
-	let commands = $state([]);
 
 	let requestedMode = $state(null);
 
@@ -228,15 +228,7 @@
 		const active = isActive(getPower(actuator));
 		const action = active ? 'off' : 'on';
 
-		const success = await sendCommand(
-			actuator.id,
-			action,
-			`${actuator.name}: ${
-				action === 'on'
-					? t('Einschalten', 'Switch on', 'Aktivizo')
-					: t('Ausschalten', 'Switch off', 'Çaktivizo')
-			}`
-		);
+		const success = await sendCommand(actuator.id, action);
 
 		if (success) {
 			requestedPower[actuator.id] = active ? 0 : 50;
@@ -250,26 +242,20 @@
 	async function changePower(actuator) {
 		if (!manualAvailable) return;
 
-		const value = getPower(actuator);
-
 		await sendCommand(
 			actuator.id,
 			'set_power',
-			`${actuator.name}: ${value} %`,
-			value
+			getPower(actuator)
 		);
 	}
 
 	async function startPump(pump) {
 		if (!manualAvailable) return;
 
-		const duration = Number(requestedDuration[pump.id]);
-
 		await sendCommand(
 			pump.id,
 			'start',
-			`${pump.name}: ${duration} s`,
-			duration
+			Number(requestedDuration[pump.id])
 		);
 	}
 
@@ -352,7 +338,6 @@
 			await invalidateAll();
 
 			commandError = false;
-
 			commandMessage = t(
 				'Zielwert wurde gespeichert.',
 				'Target value saved.',
@@ -363,7 +348,6 @@
 			console.error(error);
 
 			commandError = true;
-
 			commandMessage = t(
 				'Zielwert konnte nicht gespeichert werden.',
 				'Target value could not be saved.',
@@ -414,13 +398,9 @@
 		'24:00'
 	];
 
-	// Gespeicherte Zeitpläne ein- und ausblenden
-
 	function toggleSavedSchedules() {
 		showSavedSchedules = !showSavedSchedules;
 	}
-
-	// Neues Formular öffnen
 
 	function openScheduleForm() {
 		editingScheduleId = null;
@@ -428,18 +408,13 @@
 		scheduleStart = '06:00';
 		scheduleDuration = 12;
 		schedulePower = 80;
-
 		showScheduleForm = true;
 	}
-
-	// Formular schließen
 
 	function closeScheduleForm() {
 		showScheduleForm = false;
 		editingScheduleId = null;
 	}
-
-	// Vorhandenen Zeitplan bearbeiten
 
 	function editSchedule(schedule) {
 		editingScheduleId = Number(schedule.id);
@@ -456,8 +431,6 @@
 
 		showScheduleForm = true;
 	}
-
-	// Laufzeit an die Komponente anpassen
 
 	function changeScheduleComponent(event) {
 		if (event.currentTarget.value === 'light') {
@@ -516,7 +489,6 @@
 			closeScheduleForm();
 
 			commandError = false;
-
 			commandMessage = t(
 				'Zeitplan wurde gespeichert.',
 				'Schedule saved.',
@@ -527,7 +499,6 @@
 			console.error(error);
 
 			commandError = true;
-
 			commandMessage = t(
 				'Zeitplan konnte nicht gespeichert werden.',
 				'Schedule could not be saved.',
@@ -589,7 +560,6 @@
 			console.error(error);
 
 			commandError = true;
-
 			commandMessage = t(
 				'Status konnte nicht geändert werden.',
 				'Status could not be changed.',
@@ -642,7 +612,6 @@
 			}
 
 			commandError = false;
-
 			commandMessage = t(
 				'Zeitplan wurde gelöscht.',
 				'Schedule deleted.',
@@ -653,7 +622,6 @@
 			console.error(error);
 
 			commandError = true;
-
 			commandMessage = t(
 				'Zeitplan konnte nicht gelöscht werden.',
 				'Schedule could not be deleted.',
@@ -665,12 +633,31 @@
 		}
 	}
 
-	// Namen der Komponente anzeigen
+	// Namen der Komponenten
 
 	function componentName(component) {
-		const row = scheduleRows.find(row => row.id === component);
+		switch (component) {
+			case 'light':
+				return t('Beleuchtung', 'Lighting', 'Ndriçimi');
 
-		return row ? row.label : component;
+			case 'fan':
+				return t('Lüftung', 'Ventilation', 'Ventilimi');
+
+			case 'heater':
+				return t('Heizung', 'Heating', 'Ngrohja');
+
+			case 'water':
+				return t('Bewässerung', 'Irrigation', 'Ujitja');
+
+			case 'nutrient':
+				return t('Nährstoffe', 'Nutrients', 'Lëndët ushqyese');
+
+			case 'mode':
+				return t('Betriebsmodus', 'Operating mode', 'Modaliteti');
+
+			default:
+				return component;
+		}
 	}
 
 	// Position auf der Zeitleiste
@@ -682,13 +669,9 @@
 		return minutes / 1440 * 100;
 	}
 
-	// Breite auf der Zeitleiste
-
 	function scheduleWidth(schedule) {
 		return Number(schedule.duration_seconds) / 86400 * 100;
 	}
-
-	// Laufzeit formatieren
 
 	function formatDuration(schedule) {
 		if (schedule.component === 'light') {
@@ -696,6 +679,115 @@
 		}
 
 		return schedule.duration_seconds + ' s';
+	}
+
+	// STEUERUNGSPROTOKOLL
+
+	// Datenbankaktionen verständlich anzeigen
+	function commandLabel(command) {
+		const name = componentName(command.component);
+
+		switch (command.action) {
+			case 'auto':
+				return t(
+					'Automatikmodus angefordert',
+					'Automatic mode requested',
+					'Modaliteti automatik u kërkua'
+				);
+
+			case 'manual':
+				return t(
+					'Manueller Modus angefordert',
+					'Manual mode requested',
+					'Modaliteti manual u kërkua'
+				);
+
+			case 'on':
+				return name + ': ' + t(
+					'Einschalten',
+					'Switch on',
+					'Aktivizo'
+				);
+
+			case 'off':
+				return name + ': ' + t(
+					'Ausschalten',
+					'Switch off',
+					'Çaktivizo'
+				);
+
+			case 'set_power':
+				return name + ': ' + formatValue(command.value, '%', 0);
+
+			case 'start':
+				return name + ': ' + formatValue(command.value, 's', 0);
+
+			default:
+				return name + ': ' + command.action;
+		}
+	}
+
+	// Status des Befehls anzeigen
+	function commandStatus(command) {
+		switch (command.status) {
+			case 'executed':
+				return t(
+					'Ausgeführt',
+					'Executed',
+					'Ekzekutuar'
+				);
+
+			case 'pending':
+				return t(
+					'Ausstehend',
+					'Pending',
+					'Në pritje'
+				);
+
+			case 'failed':
+				return t(
+					'Fehlgeschlagen',
+					'Failed',
+					'Dështuar'
+				);
+
+			case 'cancelled':
+				return t(
+					'Test · Nicht ausgeführt',
+					'Test · Not executed',
+					'Test · Pa ekzekutim'
+				);
+
+			case 'expired':
+				return t(
+					'Abgelaufen',
+					'Expired',
+					'Skaduar'
+				);
+
+			default:
+				return command.status;
+		}
+	}
+
+	function commandStatusColor(command) {
+		if (command.status === 'executed') return 'text-success';
+
+		if (command.status === 'failed') return 'text-danger';
+
+		if (command.status === 'pending') return 'text-warning';
+
+		return 'text-secondary-text';
+	}
+
+	function commandStatusIcon(command) {
+		if (command.status === 'executed') return 'check';
+
+		if (command.status === 'failed') return 'warning';
+
+		if (command.status === 'pending') return 'clock';
+
+		return 'info';
 	}
 
 	// STATUS AKTUALISIEREN
@@ -726,7 +818,7 @@
 
 	// TESTBEFEHLE SENDEN
 
-	async function sendCommand(component, action, label, value = null) {
+	async function sendCommand(component, action, value = null) {
 		if (!testMode || sending || emergencyActive) return false;
 
 		if (component !== 'mode' && !isManual) {
@@ -760,16 +852,8 @@
 				throw new Error(result.error ?? 'Testbefehl fehlgeschlagen');
 			}
 
-			commands = [
-				{
-					id: result.command_id,
-					time: Date.now(),
-					label,
-					result: 'test',
-					source: t('Manuell', 'Manual', 'Manual')
-				},
-				...commands
-			].slice(0, 30);
+			// Gespeicherte Befehle erneut laden
+			await invalidateAll();
 
 			commandMessage = t(
 				'Testbefehl gespeichert. Keine Hardwareausführung.',
@@ -783,9 +867,9 @@
 			commandError = true;
 
 			commandMessage = t(
-				'Befehl konnte nicht gespeichert werden.',
-				'Command could not be saved.',
-				'Komanda nuk mund të ruhej.'
+				'Befehl konnte nicht gespeichert oder aktualisiert werden.',
+				'Command could not be saved or refreshed.',
+				'Komanda nuk mund të ruhej ose përditësohej.'
 			);
 
 			console.error(error);
@@ -797,21 +881,7 @@
 	}
 
 	async function changeMode(mode) {
-		const success = await sendCommand(
-			'mode',
-			mode,
-			mode === 'auto'
-				? t(
-					'Automatikmodus angefordert',
-					'Automatic mode requested',
-					'Modaliteti automatik u kërkua'
-				)
-				: t(
-					'Manueller Modus angefordert',
-					'Manual mode requested',
-					'Modaliteti manual u kërkua'
-				)
-		);
+		const success = await sendCommand('mode', mode);
 
 		if (success) {
 			requestedMode = mode === 'auto' ? 'AUTO' : 'MANUAL';
@@ -1779,7 +1849,7 @@
 
 				</div>
 
-				<!-- GESPEICHERTE ZEITPLÄNE: EIN- UND AUSKLAPPBAR -->
+				<!-- GESPEICHERTE ZEITPLÄNE -->
 
 				<div class="mt-4 border-t border-border pt-2">
 
@@ -1887,16 +1957,12 @@
 
 										<div class="flex items-center gap-2">
 
-											<!-- Aktivieren / Deaktivieren -->
-
 											{@render toggle(
 												Number(schedule.is_active) === 1,
 												!testMode || savingSchedule || showScheduleForm,
 												() => toggleSchedule(schedule),
 												`${componentName(schedule.component)}: ${t('Aktivieren oder deaktivieren', 'Enable or disable', 'Aktivizo ose çaktivizo')}`
 											)}
-
-											<!-- Bearbeiten -->
 
 											<button
 												type="button"
@@ -1908,8 +1974,6 @@
 											>
 												{@render icon('edit', 'h-4 w-4')}
 											</button>
-
-											<!-- Löschen -->
 
 											<button
 												type="button"
@@ -1954,35 +2018,47 @@
 
 		<section class="mt-4 rounded-lg border border-border bg-surface p-5">
 
-			<div class="mb-4 flex items-center gap-3">
+			<div class="mb-4 flex items-center justify-between gap-3">
 
-				<span class="text-primary">
-					{@render icon('list', 'h-7 w-7')}
-				</span>
+				<div class="flex items-center gap-3">
 
-				<h2 class="text-lg font-semibold">
+					<span class="text-primary">
+						{@render icon('list', 'h-7 w-7')}
+					</span>
+
+					<h2 class="text-lg font-semibold">
+						{t(
+							'Steuerungsprotokoll',
+							'Control log',
+							'Regjistri i kontrollit'
+						)}
+					</h2>
+
+				</div>
+
+				<span class="text-[11px] text-secondary-text">
 					{t(
-						'Steuerungsprotokoll',
-						'Control log',
-						'Regjistri i kontrollit'
+						`${commands.length} Einträge`,
+						`${commands.length} entries`,
+						`${commands.length} regjistrime`
 					)}
-				</h2>
+				</span>
 
 			</div>
 
-			<div class="max-h-[240px] overflow-auto">
+			<div class="max-h-[280px] overflow-auto">
 
-				<table class="w-full min-w-[550px] text-left text-[13px]">
+				<table class="w-full min-w-[650px] text-left text-[13px]">
 
-					<thead class="border-y border-border">
+					<thead class="sticky top-0 z-10 border-y border-border bg-surface">
 
 						<tr>
 
-							<th class="w-[17%] px-2 py-2.5 font-semibold">
+							<th class="w-[24%] px-2 py-2.5 font-semibold">
 								{t('Zeit', 'Time', 'Koha')}
 							</th>
 
-							<th class="w-[37%] px-2 py-2.5 font-semibold">
+							<th class="w-[34%] px-2 py-2.5 font-semibold">
 								{t('Aktion', 'Action', 'Veprimi')}
 							</th>
 
@@ -2000,36 +2076,38 @@
 
 					<tbody class="divide-y divide-border">
 
-						{#each commands as command}
+						{#each commands as command (command.id)}
 
 							<tr>
 
 								<td class="whitespace-nowrap px-2 py-3 tabular-nums">
-									{formatTime(command.time)}
+									{formatDateTime(command.created_at)}
 								</td>
 
 								<td class="px-2 py-3">
-									{command.label}
+									{commandLabel(command)}
 								</td>
 
 								<td class="px-2 py-3">
 
-									<div class="flex items-center gap-2 text-secondary-text">
+									<div
+										class={`flex items-center gap-2 ${commandStatusColor(command)}`}
+										title={command.error_message ?? ''}
+									>
 
-										{@render icon('info', 'h-4 w-4')}
-
-										{t(
-											'Test · Nicht ausgeführt',
-											'Test · Not executed',
-											'Test · Pa ekzekutim'
+										{@render icon(
+											commandStatusIcon(command),
+											'h-4 w-4'
 										)}
+
+										{commandStatus(command)}
 
 									</div>
 
 								</td>
 
 								<td class="px-2 py-3">
-									{command.source}
+									{t('Manuell', 'Manual', 'Manual')}
 								</td>
 
 							</tr>
@@ -2046,9 +2124,9 @@
 
 										<p class="text-[13px]">
 											{t(
-												'Noch keine Steuerungsbefehle in dieser Sitzung.',
-												'No control commands in this session yet.',
-												'Ende nuk ka komanda në këtë seancë.'
+												'Keine Steuerungsbefehle verfügbar.',
+												'No control commands available.',
+												'Nuk ka komanda të disponueshme.'
 											)}
 										</p>
 

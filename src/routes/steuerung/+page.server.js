@@ -3,8 +3,10 @@ export async function load({ fetch }) {
 	let latest = null;
 	let targets = null;
 	let schedules = [];
+	let commands = [];
 	let connectionError = false;
 
+	// Systemstatus laden
 	try {
 		const response = await fetch('/api/v1/status');
 
@@ -18,6 +20,7 @@ export async function load({ fetch }) {
 		console.error('Systemstatus konnte nicht geladen werden:', error);
 	}
 
+	// Sensordaten laden
 	try {
 		const response = await fetch('/api/v1/telemetry');
 
@@ -32,6 +35,7 @@ export async function load({ fetch }) {
 		console.error('Sensordaten konnten nicht geladen werden:', error);
 	}
 
+	// Zielwerte laden
 	try {
 		const response = await fetch('/api/v1/control-targets');
 
@@ -42,6 +46,7 @@ export async function load({ fetch }) {
 		console.error('Zielwerte konnten nicht geladen werden:', error);
 	}
 
+	// Zeitpläne laden
 	try {
 		const response = await fetch('/api/v1/control-schedules');
 
@@ -52,11 +57,23 @@ export async function load({ fetch }) {
 		console.error('Zeitpläne konnten nicht geladen werden:', error);
 	}
 
+	// Steuerungsprotokoll laden
+	try {
+		const response = await fetch('/api/v1/actuators/history');
+
+		if (response.ok) {
+			commands = await response.json();
+		}
+	} catch (error) {
+		console.error('Steuerungsprotokoll konnte nicht geladen werden:', error);
+	}
+
 	return {
 		status,
 		latest,
 		targets,
 		schedules,
+		commands,
 		connectionError
 	};
 }
