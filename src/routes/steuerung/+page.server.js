@@ -1,26 +1,38 @@
 export async function load({ fetch }) {
+	let status = null;
+	let latest = null;
+	let connectionError = false;
+
 	try {
 		const response = await fetch('/api/v1/status');
 
-		if (!response.ok) {
-			throw new Error('Systemstatus konnte nicht geladen werden.');
+		if (response.ok) {
+			status = await response.json();
+		} else {
+			connectionError = true;
 		}
-
-		const status = await response.json();
-
-		return {
-			status
-		};
 	} catch (error) {
-		console.error('Fehler beim Laden des Systemstatus:', error);
-
-		return {
-			status: {
-				mode: null,
-				pump_water_ms: null,
-				led_duty_pct: null,
-				fan_duty_pct: null
-			}
-		};
+		connectionError = true;
+		console.error('Systemstatus konnte nicht geladen werden:', error);
 	}
+
+	try {
+		const response = await fetch('/api/v1/telemetry');
+
+		if (response.ok) {
+			const result = await response.json();
+
+			if (!status || result.device_id === status.device_id) {
+				latest = result;
+			}
+		}
+	} catch (error) {
+		console.error('Sensordaten konnten nicht geladen werden:', error);
+	}
+
+	return {
+		status,
+		latest,
+		connectionError
+	};
 }

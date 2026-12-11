@@ -1,140 +1,377 @@
 <script>
 	import { onMount } from 'svelte';
+	import { invalidateAll } from '$app/navigation';
 	import AppHeader from '$lib/components/AppHeader.svelte';
-	import * as m from '$lib/paraglide/messages.js';
 	import { getLocale } from '$lib/paraglide/runtime.js';
 
 	let { data } = $props();
 
-	let status = $state(data.status ?? {});
+	const testMode = true;
+
+	let status = $derived(data.status);
+	let latest = $derived(data.latest);
+
+	let currentTime = $state(Date.now());
+	let lastRefresh = $state(null);
+	let updating = $state(false);
+	let sending = $state(false);
+	let refreshError = $state(false);
 
 	let commandMessage = $state('');
 	let commandError = $state(false);
-	let sending = $state(false);
-	let updating = $state(false);
-	let connectionError = $state(false);
-	let lastUpdate = $state(null);
+	let commands = $state([]);
 
-	let isManual = $derived(status.mode === 'MANUAL');
-	let isAuto = $derived(status.mode === 'AUTO');
+	// Angeforderte Einstellungen
 
-	let waterActive = $derived(Number(status.pump_water_ms) > 0);
-	let lightActive = $derived(Number(status.led_duty_pct) > 0);
-	let fanActive = $derived(Number(status.fan_duty_pct) > 0);
+	let requestedMode = $state(null);
 
-	let activeCount = $derived(
-		Number(waterActive) +
-		Number(lightActive) +
-		Number(fanActive)
+	let requestedPower = $state({
+		light: null,
+		fan: null,
+		heater: null
+	});
+
+	let requestedDuration = $state({
+		water: 30,
+		nutrient: 10
+	});
+
+	let selectedMode = $derived(
+		requestedMode ?? status?.mode
 	);
 
-	const components = [
-		{
-			id: 'water',
-			name: m.control_water(),
-			description: m.control_water_description(),
-			color: '#648A9B',
-			number: '01'
-		},
-		{
-			id: 'light',
-			name: m.control_light(),
-			description: m.control_light_description(),
-			color: '#A18B60',
-			number: '02'
-		},
-		{
-			id: 'fan',
-			name: m.control_fan(),
-			description: m.control_fan_description(),
-			color: '#487C69',
-			number: '03'
-		}
-	];
+	let isManual = $derived(selectedMode === 'MANUAL');
+	let isAuto = $derived(selectedMode === 'AUTO');
 
-	function currentLocale() {
-		if (getLocale() === 'en') return 'en-US';
+	let emergencyActive = $derived(
+		status?.estop_active === true ||
+		status?.estop_active === 1
+	);
+
+	let isOnline = $derived(
+		!data.connectionError &&
+		!refreshError &&
+		isFresh(status?.reported_at)
+	);
+
+	let manualAvailable = $derived(
+		testMode &&
+		isManual &&
+		!emergencyActive &&
+		!sending
+	);
+
+	let refreshAge = $derived(
+		lastRefresh === null
+			? null
+			: Math.max(
+				0,
+				Math.floor((currentTime - lastRefresh) / 1000)
+			)
+	);
+
+	// SPRACHEN UND FORMATIERUNG
+
+	function t(de, en, sq) {
+		if (getLocale() === 'en') return en;
+		if (getLocale() === 'sq') return sq;
+		return de;
+	}
+
+	function locale() {
+		if (getLocale() === 'en') return 'en-GB';
+		if (getLocale() === 'sq') return 'sq-AL';
 		return 'de-DE';
 	}
 
-	function formatNumber(value) {
-		return Number(value).toLocaleString(currentLocale(), {
-			maximumFractionDigits: 1
+	function valid(value) {
+		return value !== null &&
+			value !== undefined &&
+			value !== '' &&
+			Number.isFinite(Number(value));
+	}
+
+	function formatValue(value, unit = '', digits = 1) {
+		if (!valid(value)) return '–';
+
+		const number = Number(value).toLocaleString(locale(), {
+			maximumFractionDigits: digits
 		});
-	}
 
-	function componentIsActive(id) {
-		if (id === 'water') return waterActive;
-		if (id === 'light') return lightActive;
-		if (id === 'fan') return fanActive;
-
-		return false;
-	}
-
-	function componentValue(id) {
-		if (id === 'water') {
-			return `${formatNumber(Number(status.pump_water_ms) || 0)} ms`;
-		}
-
-		if (id === 'light') {
-			return `${formatNumber(Number(status.led_duty_pct) || 0)} %`;
-		}
-
-		if (id === 'fan') {
-			return `${formatNumber(Number(status.fan_duty_pct) || 0)} %`;
-		}
-
-		return '–';
+		return unit ? `${number} ${unit}` : number;
 	}
 
 	function formatTime(value) {
-		if (!value) return m.control_not_updated();
+		if (!value) return '–';
 
-		return new Date(value).toLocaleTimeString(currentLocale(), {
+		return new Date(value).toLocaleTimeString(locale(), {
 			hour: '2-digit',
 			minute: '2-digit',
-			second: '2-digit'
+			second: '2-digit',
+			hour12: false
 		});
 	}
 
-	// Aktuellen Komponentenstatus vom Backend laden
+	function formatDateTime(value) {
+		if (!value) return '–';
+
+		const date = new Date(value);
+
+		return `${date.toLocaleDateString(locale(), {
+			day: '2-digit',
+			month: '2-digit',
+			year: 'numeric'
+		})} · ${formatTime(value)}`;
+	}
+
+	function isFresh(value) {
+		if (!value) return false;
+
+		const age = currentTime - new Date(value).getTime();
+
+		return age >= 0 && age <= 120000;
+	}
+
+	// AKTOREN
+
+	let actuators = $derived([
+		{
+			id: 'light',
+			name: t('Beleuchtung', 'Lighting', 'Ndriçimi'),
+			icon: 'sun',
+			label: t('Leistung', 'Power', 'Fuqia'),
+			value: status?.led_duty_pct,
+			details: [
+				{
+					icon: 'sun',
+					label: t('Aktuell', 'Current', 'Aktualisht'),
+					value: formatValue(status?.led_duty_pct, '%', 0)
+				},
+				{
+					icon: 'leaf',
+					label: t('DLI heute', 'DLI today', 'DLI sot'),
+					value: formatValue(latest?.dli_est_mol, 'mol/m²·d')
+				}
+			]
+		},
+		{
+			id: 'fan',
+			name: t('Lüftung', 'Ventilation', 'Ventilimi'),
+			icon: 'fan',
+			label: t('Drehzahl', 'Speed', 'Shpejtësia'),
+			value: status?.fan_duty_pct,
+			details: [
+				{
+					icon: 'fan',
+					label: t('Aktuell', 'Current', 'Aktualisht'),
+					value: formatValue(status?.fan_duty_pct, '%', 0)
+				},
+				{
+					icon: 'wind',
+					label: '',
+					value: formatValue(status?.fan_rpm, 'rpm', 0)
+				}
+			]
+		},
+		{
+			id: 'heater',
+			name: t('Heizung', 'Heating', 'Ngrohja'),
+			icon: 'temperature',
+			label: t('Leistung', 'Power', 'Fuqia'),
+			value: status?.heater_duty_pct,
+			details: [
+				{
+					icon: 'temperature',
+					label: t('Luft', 'Air', 'Ajri'),
+					value: formatValue(latest?.air_temp_c, '°C')
+				},
+				{
+					icon: 'plate',
+					label: t('Heizplatte', 'Heating plate', 'Pllaka'),
+					value: formatValue(status?.plate_temp_c, '°C')
+				}
+			]
+		}
+	]);
+
+	let pumps = $derived([
+		{
+			id: 'water',
+			name: t('Bewässerung', 'Irrigation', 'Ujitja'),
+			icon: 'drop',
+			button: t('Starten', 'Start', 'Fillo'),
+			detailIcon: 'soil',
+			detailLabel: t(
+				'Bodenfeuchte',
+				'Soil moisture',
+				'Lagështia e tokës'
+			),
+			detailValue: formatValue(latest?.soil_moisture_pct, '%')
+		},
+		{
+			id: 'nutrient',
+			name: t('Nährstoffe', 'Nutrients', 'Lëndët ushqyese'),
+			icon: 'flask',
+			button: t('Dosieren', 'Dose', 'Dozo'),
+			detailIcon: 'calendar',
+			detailLabel: t(
+				'Letzte Dosierung',
+				'Last dosing',
+				'Dozimi i fundit'
+			),
+			detailValue: '–'
+		}
+	]);
+
+	const durations = [1, 5, 10, 15, 20, 30, 45, 60];
+
+	function getPower(actuator) {
+		return requestedPower[actuator.id] ??
+			(valid(actuator.value) ? Number(actuator.value) : 0);
+	}
+
+	function isActive(value) {
+		return valid(value) && Number(value) > 0;
+	}
+
+	async function toggleActuator(actuator) {
+		if (!manualAvailable) return;
+
+		const active = isActive(getPower(actuator));
+		const action = active ? 'off' : 'on';
+
+		const success = await sendCommand(
+			actuator.id,
+			action,
+			`${actuator.name}: ${
+				action === 'on'
+					? t('Einschalten', 'Switch on', 'Aktivizo')
+					: t('Ausschalten', 'Switch off', 'Çaktivizo')
+			}`
+		);
+
+		if (success) {
+			requestedPower[actuator.id] = active ? 0 : 50;
+		}
+	}
+
+	function previewPower(actuator, event) {
+		requestedPower[actuator.id] = Number(event.currentTarget.value);
+	}
+
+	async function changePower(actuator) {
+		if (!manualAvailable) return;
+
+		const value = getPower(actuator);
+
+		await sendCommand(
+			actuator.id,
+			'set_power',
+			`${actuator.name}: ${value} %`,
+			value
+		);
+	}
+
+	async function startPump(pump) {
+		if (!manualAvailable) return;
+
+		const duration = Number(requestedDuration[pump.id]);
+
+		await sendCommand(
+			pump.id,
+			'start',
+			`${pump.name}: ${duration} s`,
+			duration
+		);
+	}
+
+	// ZIELWERTE
+
+	let targets = $derived([
+		{
+			icon: 'temperature',
+			label: t('Lufttemperatur', 'Air temperature', 'Temperatura e ajrit'),
+			value: '– °C',
+			range: '(20,0 – 28,0 °C)'
+		},
+		{
+			icon: 'drop',
+			label: t('Luftfeuchtigkeit', 'Air humidity', 'Lagështia e ajrit'),
+			value: '– %',
+			range: '(50 – 70 %)'
+		},
+		{
+			icon: 'soil',
+			label: t('Bodenfeuchte', 'Soil moisture', 'Lagështia e tokës'),
+			value: '– %',
+			range: '–'
+		},
+		{
+			icon: 'leaf',
+			label: t('DLI-Tagesziel', 'Daily DLI target', 'Objektivi ditor DLI'),
+			value: '– mol/m²·d',
+			range: '–'
+		}
+	]);
+
+	// ZEITPLÄNE
+
+	let scheduleRows = $derived([
+		{
+			icon: 'sun',
+			label: t('Beleuchtung', 'Lighting', 'Ndriçimi')
+		},
+		{
+			icon: 'drop',
+			label: t('Bewässerung', 'Irrigation', 'Ujitja')
+		},
+		{
+			icon: 'flask',
+			label: t('Nährstoffe', 'Nutrients', 'Lëndët ushqyese')
+		}
+	]);
+
+	const scheduleHours = [
+		'00:00',
+		'04:00',
+		'08:00',
+		'12:00',
+		'16:00',
+		'20:00',
+		'24:00'
+	];
+
+	// STATUS AKTUALISIEREN
+
 	async function updateStatus() {
 		if (updating || sending) return;
 
 		updating = true;
 
 		try {
-			const response = await fetch(
-				`/api/v1/status?t=${Date.now()}`,
-				{ cache: 'no-store' }
-			);
+			await invalidateAll();
 
-			if (!response.ok) {
-				throw new Error(`HTTP ${response.status}`);
+			refreshError = data.connectionError;
+
+			if (!refreshError && status) {
+				lastRefresh = Date.now();
 			}
-
-			const result = await response.json();
-
-			status = result;
-			lastUpdate = Date.now();
-			connectionError = false;
 		} catch (error) {
-			connectionError = true;
-			console.error('Status konnte nicht geladen werden:', error);
+			refreshError = true;
+			console.error(error);
 		} finally {
+			currentTime = Date.now();
 			updating = false;
 		}
 	}
 
-	// Bestehende API-Befehle verwenden
-	async function sendCommand(component, action) {
-		if (sending) return;
+	// TESTBEFEHLE SENDEN
 
-		// Komponenten dürfen nur manuell geschaltet werden
+	async function sendCommand(component, action, label, value = null) {
+		if (!testMode || sending || emergencyActive) return false;
+
 		if (component !== 'mode' && !isManual) {
-			commandMessage = m.control_switch_manual_first();
-			commandError = true;
-			return;
+			return false;
 		}
 
 		sending = true;
@@ -142,420 +379,912 @@
 		commandError = false;
 
 		try {
-			const response = await fetch('/api/v1/actuators/command', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json'
-				},
-				body: JSON.stringify({
-					component,
-					action
-				})
-			});
+			const response = await fetch(
+				'/api/v1/actuators/command',
+				{
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json'
+					},
+					body: JSON.stringify({
+						component,
+						action,
+						value
+					})
+				}
+			);
 
-			if (!response.ok) {
-				throw new Error(`HTTP ${response.status}`);
+			const result = await response.json();
+
+			if (
+				!response.ok ||
+				result.test_only !== true ||
+				result.status !== 'cancelled'
+			) {
+				throw new Error(
+					result.error ?? 'Testbefehl fehlgeschlagen'
+				);
 			}
 
-			commandMessage = m.control_command_success();
-			commandError = false;
+			commands = [
+				{
+					id: result.command_id,
+					time: Date.now(),
+					label,
+					result: 'test',
+					source: t('Manuell', 'Manual', 'Manual')
+				},
+				...commands
+			].slice(0, 30);
+
+			commandMessage = t(
+				'Testbefehl gespeichert. Keine Hardwareausführung.',
+				'Test command saved. No hardware execution.',
+				'Komanda testuese u ruajt. Pa ekzekutim në pajisje.'
+			);
+
+			return true;
 
 		} catch (error) {
-			commandMessage = m.control_command_failed();
 			commandError = true;
 
-			console.error('Fehler beim Senden des Befehls:', error);
+			commandMessage = t(
+				'Befehl konnte nicht gespeichert werden.',
+				'Command could not be saved.',
+				'Komanda nuk mund të ruhej.'
+			);
+
+			console.error(error);
+
+			return false;
+
 		} finally {
 			sending = false;
-			await updateStatus();
+		}
+	}
+
+	async function changeMode(mode) {
+		const success = await sendCommand(
+			'mode',
+			mode,
+			mode === 'auto'
+				? t(
+					'Automatikmodus angefordert',
+					'Automatic mode requested',
+					'Modaliteti automatik u kërkua'
+				)
+				: t(
+					'Manueller Modus angefordert',
+					'Manual mode requested',
+					'Modaliteti manual u kërkua'
+				)
+		);
+
+		if (success) {
+			requestedMode = mode === 'auto' ? 'AUTO' : 'MANUAL';
 		}
 	}
 
 	onMount(() => {
 		updateStatus();
 
-		const interval = setInterval(updateStatus, 5000);
+		const clock = setInterval(() => {
+			currentTime = Date.now();
+		}, 1000);
 
-		return () => clearInterval(interval);
+		const refresh = setInterval(updateStatus, 5000);
+
+		return () => {
+			clearInterval(clock);
+			clearInterval(refresh);
+		};
 	});
 </script>
 
+<!-- ICONS -->
+
+{#snippet icon(name, size = 'h-5 w-5')}
+	<svg
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="1.6"
+		stroke-linecap="round"
+		stroke-linejoin="round"
+		class={size}
+		aria-hidden="true"
+	>
+		{#if name === 'sun'}
+			<circle cx="12" cy="12" r="4.5"/>
+			<path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>
+
+		{:else if name === 'fan'}
+			<circle cx="12" cy="12" r="2"/>
+			<path d="M12 10C5 10 5 3 9 3c4 0 5 4 3 7Z"/>
+			<path d="M14 12c0-7 7-7 7-3 0 4-4 5-7 3Z"/>
+			<path d="M12 14c7 0 7 7 3 7-4 0-5-4-3-7Z"/>
+			<path d="M10 12c0 7-7 7-7 3 0-4 4-5 7-3Z"/>
+
+		{:else if name === 'temperature'}
+			<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/>
+			<path d="M12 9v8"/>
+			<path d="M17 6h3M17 10h3"/>
+
+		{:else if name === 'drop'}
+			<path d="M12 3C9 8 5 12 5 15a7 7 0 0 0 14 0c0-3-4-7-7-12Z"/>
+
+		{:else if name === 'flask'}
+			<path d="M9 3h6M10 3v7L4 19a1 1 0 0 0 1 2h14a1 1 0 0 0 1-2l-6-9V3"/>
+			<path d="M7 15h10"/>
+
+		{:else if name === 'soil'}
+			<path d="M3 8c3-3 6 3 9 0s6 3 9 0M3 13c3-3 6 3 9 0s6 3 9 0M3 18c3-3 6 3 9 0s6 3 9 0"/>
+
+		{:else if name === 'leaf'}
+			<path d="M20 4c-9 0-15 4-15 11a5 5 0 0 0 5 5c7 0 11-6 10-16Z"/>
+			<path d="M4 21 15 10"/>
+
+		{:else if name === 'wind'}
+			<path d="M3 8h12a3 3 0 1 0-3-3M3 12h17a2 2 0 1 1-2 2M3 16h9a3 3 0 1 1-3 3"/>
+
+		{:else if name === 'plate'}
+			<rect x="4" y="5" width="16" height="16" rx="2"/>
+			<path d="M4 9h16M8 3v4M16 3v4"/>
+
+		{:else if name === 'settings'}
+			<path d="M4 6h16M4 12h16M4 18h16"/>
+			<circle cx="8" cy="6" r="2" fill="currentColor"/>
+			<circle cx="16" cy="12" r="2" fill="currentColor"/>
+			<circle cx="10" cy="18" r="2" fill="currentColor"/>
+
+		{:else if name === 'gear'}
+			<path d="M10 2h4l.6 3 2 .9 2.6-1.5 2.8 2.8-1.5 2.6.9 2 2.6.6v4l-3 .6-.9 2 1.5 2.6-2.8 2.8-2.6-1.5-2 .9-.6 2.6h-4l-.6-3-2-.9-2.6 1.5-2.8-2.8 1.5-2.6-.9-2-2.6-.6v-4l3-.6.9-2-1.5-2.6L5.6 4.4l2.6 1.5 2-.9Z" transform="translate(1 0) scale(.84)"/>
+			<circle cx="12" cy="12" r="3.2"/>
+
+		{:else if name === 'hand'}
+			<path d="M7 12V5a2 2 0 0 1 4 0v6M11 9V3a2 2 0 0 1 4 0v8M15 8a2 2 0 0 1 4 0v8a6 6 0 0 1-6 6h-2c-2 0-3-1-5-3l-3-5a2 2 0 0 1 3-2l3 3"/>
+
+		{:else if name === 'warning'}
+			<path d="m12 3 10 18H2L12 3Z"/>
+			<path d="M12 9v5M12 17h.01"/>
+
+		{:else if name === 'calendar'}
+			<rect x="3" y="5" width="18" height="16" rx="2"/>
+			<path d="M8 3v4M16 3v4M3 10h18"/>
+
+		{:else if name === 'refresh'}
+			<path d="M20 11a8 8 0 0 0-14-5L3 9"/>
+			<path d="M3 3v6h6"/>
+			<path d="M4 13a8 8 0 0 0 14 5l3-3"/>
+			<path d="M21 21v-6h-6"/>
+
+		{:else if name === 'info'}
+			<circle cx="12" cy="12" r="9"/>
+			<path d="M12 11v5M12 8h.01"/>
+
+		{:else if name === 'list'}
+			<path d="M9 5h12M9 12h12M9 19h12"/>
+			<circle cx="4" cy="5" r="1" fill="currentColor"/>
+			<circle cx="4" cy="12" r="1" fill="currentColor"/>
+			<circle cx="4" cy="19" r="1" fill="currentColor"/>
+
+		{:else if name === 'play'}
+			<path d="m7 4 14 8-14 8Z" fill="currentColor" stroke="none"/>
+
+		{:else if name === 'plus'}
+			<path d="M12 5v14M5 12h14"/>
+
+		{:else if name === 'minus'}
+			<path d="M5 12h14"/>
+
+		{:else if name === 'check'}
+			<path d="m5 12 4 4 10-10"/>
+
+		{:else if name === 'clock'}
+			<circle cx="12" cy="12" r="9"/>
+			<path d="M12 6v6l4 2"/>
+		{/if}
+	</svg>
+{/snippet}
+
+<!-- SCHALTER -->
+
+{#snippet toggle(active, disabled, action, label)}
+	<button
+		type="button"
+		role="switch"
+		aria-checked={active}
+		aria-label={label}
+		{disabled}
+		onclick={action}
+		class={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+			active ? 'bg-primary' : 'bg-[#D4D8D3]'
+		} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+	>
+		<span
+			class={`absolute top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-all ${
+				active ? 'left-[23px]' : 'left-[3px]'
+			}`}
+		></span>
+	</button>
+{/snippet}
+
+<!-- LEISTUNGSREGLER -->
+
+{#snippet slider(actuator)}
+	<div class="relative flex h-7 items-center">
+		<input
+			type="range"
+			min="0"
+			max="100"
+			step="1"
+			value={getPower(actuator)}
+			aria-label={actuator.name}
+			disabled={!manualAvailable}
+			oninput={(event) => previewPower(actuator, event)}
+			onchange={() => changePower(actuator)}
+			class="relative z-10 w-full cursor-pointer accent-primary disabled:cursor-not-allowed"
+		/>
+	</div>
+{/snippet}
+
 <svelte:head>
-	<title>{m.control_title()} · BioBox</title>
+	<title>{t('Steuerung', 'Control', 'Kontrolli')} · BioBox</title>
 </svelte:head>
 
-<div class="min-h-screen bg-[#E5EAE6] px-6 py-6 font-sans text-[#25332B] sm:px-9">
+<div class="min-h-screen bg-background px-6 py-6 font-sans text-primary-text sm:px-9">
 
 	<AppHeader active="steuerung" />
 
-	<main class="mx-auto max-w-[1400px] pb-16 pt-9">
+	<main class="mx-auto max-w-[1600px] pb-6 pt-5">
 
-		<!-- HEADER -->
-		<div class="mb-8 flex flex-wrap items-center justify-between gap-5">
+		<!-- SEITENKOPF -->
+
+		<div class="mb-5 flex flex-wrap items-center justify-between gap-4">
 
 			<div>
-				<p class="text-[12px] text-[#77847B]">
-					{m.control_breadcrumb()}
-				</p>
-
-				<h1 class="mt-2 text-[27px] font-semibold tracking-tight">
-					{m.control_title()}
+				<h1 class="text-[28px] font-semibold leading-tight tracking-[-0.04em]">
+					{t('Steuerung', 'Control', 'Kontrolli')}
 				</h1>
 
-				<p class="mt-1 text-[13px] text-[#77847B]">
-					{m.control_intro()}
+				<p class="mt-1 text-[13px] text-secondary-text">
+					{t(
+						'Steuere deine BioBox manuell, definiere Zielwerte und Zeitpläne.',
+						'Control your BioBox manually, define targets and schedules.',
+						'Kontrollo BioBox manualisht, përcakto objektivat dhe oraret.'
+					)}
 				</p>
 			</div>
 
-			<div class="flex items-center gap-3 rounded-lg border border-[#CED8D0] bg-[#F1F4F0] px-4 py-3">
+			<div class="ml-auto flex flex-wrap items-center justify-end gap-4">
 
-				<span
-					class={connectionError
-						? 'h-2 w-2 rounded-full bg-[#B86C61]'
-						: 'h-2 w-2 rounded-full bg-[#487C69]'}
-				></span>
+				<span class="rounded-md border border-border bg-surface px-2.5 py-1.5 text-[11px] font-medium text-secondary-text">
+					{t('Testmodus', 'Test mode', 'Modaliteti testues')}
+				</span>
 
-				<div>
-					<p class="text-[12px] font-medium text-[#405B49]">
-						{connectionError
-							? m.control_status_unavailable()
-							: m.control_status_active()}
-					</p>
+				<div class="flex items-center gap-2 text-[12px]">
+					<span class="text-secondary-text">
+						{t('Letzter Status', 'Last status', 'Gjendja e fundit')}:
+					</span>
 
-					<p class="mt-0.5 text-[11px] text-[#829087]">
-						{m.control_refresh_interval()}
-					</p>
+					<span class="font-semibold tabular-nums">
+						{formatDateTime(status?.reported_at)}
+					</span>
 				</div>
 
-			</div>
+				<div class="flex items-center gap-3 rounded-lg border border-border bg-surface px-4 py-2.5">
 
+					<div class="flex items-center gap-2">
+						<span class={`h-2.5 w-2.5 rounded-full ${
+							isOnline ? 'bg-success' : 'bg-inactive'
+						}`}></span>
+
+						<span class={`text-[13px] font-semibold ${
+							isOnline ? 'text-success' : 'text-secondary-text'
+						}`}>
+							{isOnline ? 'Online' : 'Offline'}
+						</span>
+					</div>
+
+					<div class="h-5 w-px bg-border"></div>
+
+					<button
+						type="button"
+						onclick={updateStatus}
+						disabled={updating || sending}
+						class="flex items-center gap-2 text-[13px] text-secondary-text hover:text-primary"
+					>
+						{@render icon(
+							'refresh',
+							`h-[17px] w-[17px] ${updating ? 'animate-spin' : ''}`
+						)}
+
+						{updating
+							? t('Aktualisierung...', 'Refreshing...', 'Duke përditësuar...')
+							: refreshError || data.connectionError
+								? t('Aktualisierung fehlgeschlagen', 'Refresh failed', 'Përditësimi dështoi')
+								: refreshAge === null
+									? '–'
+									: t(
+										`Aktualisiert vor ${refreshAge} s`,
+										`Updated ${refreshAge}s ago`,
+										`Përditësuar para ${refreshAge} s`
+									)}
+					</button>
+
+				</div>
+			</div>
 		</div>
 
-		<!-- COMMAND FEEDBACK -->
+		<!-- BEFEHLSRÜCKMELDUNG -->
+
 		{#if commandMessage}
 			<div
 				role="status"
-				class={commandError
-					? 'mb-5 rounded-lg border border-[#D8B4AF] bg-[#F0E3E1] px-5 py-4 text-[13px] text-[#945E56]'
-					: 'mb-5 rounded-lg border border-[#B9D1BE] bg-[#DFEAE1] px-5 py-4 text-[13px] text-[#416B50]'}
+				class={`mb-4 flex items-center gap-2 rounded-lg border px-4 py-3 text-xs ${
+					commandError
+						? 'border-danger/30 bg-danger-light text-danger'
+						: 'border-border bg-surface text-secondary-text'
+				}`}
 			>
+				{@render icon(commandError ? 'warning' : 'info')}
 				{commandMessage}
 			</div>
 		{/if}
 
 		<!-- BETRIEBSMODUS -->
-		<section class="overflow-hidden rounded-xl border border-[#CED8D0] bg-[#F1F4F0]">
 
-			<div class="flex flex-wrap items-start justify-between gap-4 border-b border-[#DCE3DD] px-6 py-5 sm:px-7">
+		<section class="rounded-lg border border-border bg-surface p-4">
 
-				<div>
-					<h2 class="text-[16px] font-semibold">
-						{m.control_mode()}
-					</h2>
+			<div class="grid grid-cols-1 items-center gap-4 md:grid-cols-2 xl:grid-cols-[230px_1fr_1fr_0.85fr]">
 
-					<p class="mt-1.5 text-[12px] text-[#829087]">
-						{m.control_mode_description()}
-					</p>
-				</div>
-
-				<div class="flex items-center gap-2 rounded-md bg-[#E4EBE6] px-3 py-2">
-
-					<span
-						class="h-2 w-2 rounded-full bg-[#487C69]"
-					></span>
-
-					<span class="text-[11px] font-semibold text-[#4B6653]">
-						{isAuto
-							? m.control_auto_mode()
-							: isManual
-								? m.control_manual_mode()
-								: m.control_unknown_mode()}
+				<div class="flex items-center gap-3 px-2">
+					<span class="text-primary">
+						{@render icon('settings', 'h-7 w-7')}
 					</span>
 
+					<h2 class="text-lg font-semibold">
+						{t('Betriebsmodus', 'Operating mode', 'Modaliteti')}
+					</h2>
 				</div>
-
-			</div>
-
-			<div class="grid grid-cols-1 gap-4 p-5 md:grid-cols-2 sm:p-7">
 
 				<!-- AUTOMATISCH -->
-				<div
-					class={isAuto
-						? 'rounded-lg border-2 border-[#487C69] bg-[#E6EEE8] p-5'
-						: 'rounded-lg border border-[#D5DED7] bg-[#EDF1ED] p-5'}
+
+				<button
+					type="button"
+					onclick={() => changeMode('auto')}
+					disabled={!testMode || sending || emergencyActive || isAuto}
+					aria-pressed={isAuto}
+					class={`flex min-h-[76px] items-center gap-4 rounded-lg border px-5 py-3 text-left transition-colors ${
+						isAuto
+							? 'border-primary bg-accent-light'
+							: 'border-border bg-surface hover:bg-surface-muted'
+					}`}
 				>
-					<div class="flex items-start justify-between gap-4">
+					<span class={isAuto ? 'text-primary' : 'text-secondary-text'}>
+						{@render icon('gear', 'h-8 w-8')}
+					</span>
 
-						<div>
-							<p class="text-[15px] font-semibold">
-								{m.control_automatic()}
-							</p>
+					<div>
+						<p class="text-[16px] font-semibold">
+							{t('Automatisch', 'Automatic', 'Automatik')}
+						</p>
 
-							<p class="mt-2 max-w-sm text-[12px] leading-6 text-[#75847A]">
-								{m.control_automatic_description()}
-							</p>
-						</div>
-
-						<span
-							class={isAuto
-								? 'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#487C69] text-[13px] text-white'
-								: 'h-6 w-6 shrink-0 rounded-full border border-[#C3D0C6] bg-[#F1F4F0]'}
-						>
-							{isAuto ? '✓' : ''}
-						</span>
-
+						<p class="mt-0.5 text-[12px] leading-4 text-secondary-text">
+							{t(
+								'Regelt Klima, Licht und Versorgung nach Zielwerten und Zeitplänen.',
+								'Regulates climate, light and supply using targets and schedules.',
+								'Rregullon klimën, dritën dhe furnizimin sipas objektivave dhe orareve.'
+							)}
+						</p>
 					</div>
-
-					<button
-						type="button"
-						onclick={() => sendCommand('mode', 'auto')}
-						disabled={sending || isAuto}
-						class={isAuto
-							? 'mt-7 w-full cursor-default rounded-md bg-[#D6E4D9] px-4 py-3 text-[12px] font-semibold text-[#487C69]'
-							: 'mt-7 w-full rounded-md bg-[#1C2B23] px-4 py-3 text-[12px] font-semibold text-white transition-colors hover:bg-[#304437] disabled:cursor-not-allowed disabled:opacity-50'}
-					>
-						{isAuto
-							? m.control_current_mode()
-							: m.control_activate_auto()}
-					</button>
-
-				</div>
+				</button>
 
 				<!-- MANUELL -->
-				<div
-					class={isManual
-						? 'rounded-lg border-2 border-[#487C69] bg-[#E6EEE8] p-5'
-						: 'rounded-lg border border-[#D5DED7] bg-[#EDF1ED] p-5'}
+
+				<button
+					type="button"
+					onclick={() => changeMode('manual')}
+					disabled={!testMode || sending || emergencyActive || isManual}
+					aria-pressed={isManual}
+					class={`flex min-h-[76px] items-center gap-4 rounded-lg border px-5 py-3 text-left transition-colors ${
+						isManual
+							? 'border-primary bg-accent-light'
+							: 'border-border bg-surface hover:bg-surface-muted'
+					}`}
 				>
-					<div class="flex items-start justify-between gap-4">
+					<span class={isManual ? 'text-primary' : 'text-secondary-text'}>
+						{@render icon('hand', 'h-8 w-8')}
+					</span>
 
-						<div>
-							<p class="text-[15px] font-semibold">
-								{m.control_manual()}
-							</p>
+					<div>
+						<p class="text-[16px] font-semibold">
+							{t('Manuell', 'Manual', 'Manual')}
+						</p>
 
-							<p class="mt-2 max-w-sm text-[12px] leading-6 text-[#75847A]">
-								{m.control_manual_description()}
-							</p>
-						</div>
-
-						<span
-							class={isManual
-								? 'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#487C69] text-[13px] text-white'
-								: 'h-6 w-6 shrink-0 rounded-full border border-[#C3D0C6] bg-[#F1F4F0]'}
-						>
-							{isManual ? '✓' : ''}
-						</span>
-
+						<p class="mt-0.5 text-[12px] leading-4 text-secondary-text">
+							{t(
+								'Direkte Steuerung der Aktoren (überschreibt Automatik temporär).',
+								'Direct actuator control (temporarily overrides automation).',
+								'Kontroll i drejtpërdrejtë i aktuatorëve.'
+							)}
+						</p>
 					</div>
+				</button>
 
-					<button
-						type="button"
-						onclick={() => sendCommand('mode', 'manual')}
-						disabled={sending || isManual}
-						class={isManual
-							? 'mt-7 w-full cursor-default rounded-md bg-[#D6E4D9] px-4 py-3 text-[12px] font-semibold text-[#487C69]'
-							: 'mt-7 w-full rounded-md bg-[#1C2B23] px-4 py-3 text-[12px] font-semibold text-white transition-colors hover:bg-[#304437] disabled:cursor-not-allowed disabled:opacity-50'}
-					>
-						{isManual
-							? m.control_current_mode()
-							: m.control_activate_manual()}
-					</button>
+				<!-- NOT-AUS -->
 
-				</div>
+				<button
+					type="button"
+					disabled
+					class={`flex min-h-[76px] cursor-not-allowed items-center gap-4 rounded-lg border border-danger/60 bg-danger-light px-5 py-3 text-left text-danger ${
+						emergencyActive ? 'ring-2 ring-danger/30' : ''
+					}`}
+				>
+					{@render icon('warning', 'h-8 w-8 shrink-0')}
+
+					<div>
+						<p class="text-[16px] font-semibold">
+							{t('Not-Aus', 'Emergency stop', 'Ndalim emergjent')}
+						</p>
+
+						<p class="mt-0.5 text-[12px] leading-4">
+							{emergencyActive
+								? t('Not-Aus aktiv', 'Emergency stop active', 'Ndalimi emergjent aktiv')
+								: t('Noch nicht verfügbar', 'Not available yet', 'Ende jo i disponueshëm')}
+						</p>
+					</div>
+				</button>
 
 			</div>
-
 		</section>
 
-		<!-- KOMPONENTEN HEADER -->
-		<div class="mb-4 mt-9 flex flex-wrap items-center justify-between gap-4">
+		<!-- AKTOREN -->
 
-			<div>
-				<h2 class="text-[16px] font-semibold">
-					{m.control_components()}
-				</h2>
+		<div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
 
-				<p class="mt-1 text-[12px] text-[#829087]">
-					{m.control_components_description()}
-				</p>
-			</div>
+			<!-- BELEUCHTUNG, LÜFTUNG, HEIZUNG -->
 
-			<div class="rounded-md border border-[#CED8D0] bg-[#F1F4F0] px-4 py-2.5">
+			{#each actuators as actuator}
 
-				<span class="text-[12px] text-[#75847A]">
-					{m.control_active_components()}
-				</span>
+				<section class="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-4">
 
-				<span class="ml-3 text-[14px] font-semibold tabular-nums">
-					{activeCount} / 3
-				</span>
+					<div class="flex items-center gap-3">
 
-			</div>
-
-		</div>
-
-		<!-- COMPONENTS -->
-		<div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-
-			{#each components as component}
-
-				{@const active = componentIsActive(component.id)}
-
-				<section class="flex min-w-0 flex-col rounded-xl border border-[#CED8D0] bg-[#F1F4F0] p-6">
-
-					<div class="flex items-start justify-between gap-4">
-
-						<div class="flex items-center gap-3">
-
-							<div
-								class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
-								style={`background-color: ${component.color}18`}
-							>
-								<span
-									class="h-3 w-3 rounded-full"
-									style={`background-color: ${component.color}`}
-								></span>
-							</div>
-
-							<div>
-								<h3 class="text-[15px] font-semibold">
-									{component.name}
-								</h3>
-
-								<p class="mt-1 text-[11px] text-[#87928A]">
-									{m.control_component_number({ number: component.number })}
-								</p>
-							</div>
-
-						</div>
-
-						<span
-							class={active
-								? 'rounded-md bg-[#DCEAE0] px-3 py-1.5 text-[11px] font-semibold text-[#487C69]'
-								: 'rounded-md bg-[#E4E9E5] px-3 py-1.5 text-[11px] font-semibold text-[#7C8980]'}
-						>
-							{active ? m.control_active() : m.control_inactive()}
+						<span class={isActive(getPower(actuator)) ? 'text-primary' : 'text-secondary-text'}>
+							{@render icon(actuator.icon, 'h-8 w-8')}
 						</span>
 
+						<h2 class="min-w-0 flex-1 text-[16px] font-semibold tracking-tight">
+							{actuator.name}
+						</h2>
+
+						{@render toggle(
+							isActive(getPower(actuator)),
+							!manualAvailable,
+							() => toggleActuator(actuator),
+							actuator.name
+						)}
 					</div>
 
-					<p class="mt-5 min-h-[40px] text-[12px] leading-5 text-[#75847A]">
-						{component.description}
-					</p>
+					<div class="mt-6 flex items-center justify-between gap-2 text-[13px]">
 
-					<!-- STATUS -->
-					<div class="mt-6 rounded-lg border border-[#DAE2DC] bg-[#E9EEEA] p-4">
+						<span>
+							{actuator.label}
+							<span class="text-[10px] text-secondary-text">
+								({t('Soll', 'Target', 'Synimi')})
+							</span>
+						</span>
 
-						<div class="flex items-center justify-between gap-3">
-
-							<p class="text-[11px] font-medium text-[#829087]">
-								{m.control_current_status()}
-							</p>
-
-							<span
-								class={active
-									? 'h-2 w-2 rounded-full bg-[#487C69]'
-									: 'h-2 w-2 rounded-full bg-[#A5B0A7]'}
-							></span>
-
-						</div>
-
-						<p class="mt-2 text-[24px] font-semibold tracking-tight tabular-nums">
-							{active
-								? m.control_switched_on()
-								: m.control_switched_off()}
-						</p>
-
-						<p class="mt-2 text-[11px] text-[#87928A]">
-							{componentValue(component.id)}
-						</p>
-
+						<span class="font-semibold tabular-nums">
+							{getPower(actuator)} %
+						</span>
 					</div>
 
-					<!-- CONTROLS -->
-					<div class="mt-auto pt-6">
+					<div class="mt-3">
+						{@render slider(actuator)}
+					</div>
 
-						<p class="mb-3 text-[11px] font-medium text-[#829087]">
-							{m.control_manual_control()}
-						</p>
+					<div class="mt-auto pt-5">
+						<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md bg-surface-muted/60 px-2.5 py-2.5">
 
-						<div class="grid grid-cols-2 gap-2">
+							{#each actuator.details as detail}
+								<div class="flex items-center gap-1.5 text-[10px]">
 
-							<button
-								type="button"
-								onclick={() => sendCommand(component.id, 'on')}
-								disabled={!isManual || sending || active}
-								class={active
-									? 'rounded-md bg-[#487C69] px-4 py-3 text-[12px] font-semibold text-white disabled:cursor-not-allowed'
-									: 'rounded-md border border-[#C9D5CC] bg-[#E7EDE8] px-4 py-3 text-[12px] font-semibold text-[#52695A] transition-colors hover:bg-[#DCE7DF] disabled:cursor-not-allowed disabled:opacity-50'}
-							>
-								{m.control_on()}
-							</button>
+									<span class="text-secondary-text">
+										{@render icon(detail.icon, 'h-4 w-4')}
+									</span>
 
-							<button
-								type="button"
-								onclick={() => sendCommand(component.id, 'off')}
-								disabled={!isManual || sending || !active}
-								class={!active
-									? 'rounded-md bg-[#1C2B23] px-4 py-3 text-[12px] font-semibold text-white disabled:cursor-not-allowed'
-									: 'rounded-md border border-[#C9D5CC] bg-[#E7EDE8] px-4 py-3 text-[12px] font-semibold text-[#52695A] transition-colors hover:bg-[#DCE7DF] disabled:cursor-not-allowed disabled:opacity-50'}
-							>
-								{m.control_off()}
-							</button>
+									{#if detail.label}
+										<span class="text-secondary-text">
+											{detail.label}:
+										</span>
+									{/if}
+
+									<span class="font-medium tabular-nums">
+										{detail.value}
+									</span>
+
+								</div>
+							{/each}
 
 						</div>
-
-						{#if !isManual}
-							<p class="mt-3 text-[11px] leading-5 text-[#87928A]">
-								{m.control_manual_only()}
-							</p>
-						{:else}
-							<p class="mt-3 text-[11px] leading-5 text-[#87928A]">
-								{m.control_api_hint()}
-							</p>
-						{/if}
-
 					</div>
 
 				</section>
 
 			{/each}
 
+			<!-- BEWÄSSERUNG UND NÄHRSTOFFE -->
+
+			{#each pumps as pump}
+
+				<section class="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-4">
+
+					<div class="flex items-center gap-3">
+
+						<span class="text-primary">
+							{@render icon(pump.icon, 'h-8 w-8')}
+						</span>
+
+						<h2 class="text-[16px] font-semibold tracking-tight">
+							{pump.name}
+						</h2>
+					</div>
+
+					<div class="mt-5 flex items-center justify-between gap-2">
+
+						<label for={`duration-${pump.id}`} class="text-[13px]">
+							{t('Laufzeit', 'Duration', 'Kohëzgjatja')}
+						</label>
+
+						<select
+							id={`duration-${pump.id}`}
+							bind:value={requestedDuration[pump.id]}
+							disabled={!manualAvailable}
+							class="w-24 rounded-md border border-border bg-surface px-2.5 py-1.5 text-[13px] disabled:cursor-not-allowed"
+						>
+							{#each durations as duration}
+								<option value={duration}>{duration} s</option>
+							{/each}
+						</select>
+					</div>
+
+					<button
+						type="button"
+						disabled={!manualAvailable}
+						onclick={() => startPump(pump)}
+						class="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-primary px-3 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-primary/45"
+					>
+						{@render icon('play', 'h-4 w-4')}
+						{pump.button}
+					</button>
+
+					<div class="mt-auto pt-3">
+						<div class="flex flex-wrap items-center gap-2 rounded-md bg-surface-muted/60 px-2.5 py-2.5 text-[10px]">
+
+							<span class="text-secondary-text">
+								{@render icon(pump.detailIcon, 'h-4 w-4')}
+							</span>
+
+							<span class="text-secondary-text">
+								{pump.detailLabel}:
+							</span>
+
+							<span class="font-medium tabular-nums">
+								{pump.detailValue}
+							</span>
+
+						</div>
+					</div>
+
+				</section>
+
+			{/each}
 		</div>
 
-		<!-- STATUS FOOTER -->
-		<div class="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-[#CAD5CC] pt-5">
+		<!-- ZIELWERTE UND ZEITPLÄNE -->
 
-			<div class="flex items-center gap-3">
+		<div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[0.92fr_1.08fr]">
 
-				<span
-					class={connectionError
-						? 'h-2 w-2 rounded-full bg-[#B86C61]'
-						: 'h-2 w-2 rounded-full bg-[#487C69]'}
-				></span>
+			<!-- ZIELWERTE -->
 
-				<p class="text-[12px] text-[#77847B]">
-					{connectionError
-						? m.control_status_failed()
-						: m.control_last_update({ time: formatTime(lastUpdate) })}
-				</p>
+			<section class="rounded-lg border border-border bg-surface p-5">
+
+				<div class="flex items-center justify-between gap-3">
+
+					<div class="flex items-center gap-3">
+
+						<span class="text-primary">
+							{@render icon('gear', 'h-7 w-7')}
+						</span>
+
+						<h2 class="text-lg font-semibold">
+							{t('Zielwerte', 'Targets', 'Objektivat')}
+
+							<span class="font-normal">
+								({t('Automatik', 'Automatic', 'Automatik')})
+							</span>
+						</h2>
+
+					</div>
+
+					<span
+						class="text-secondary-text"
+						title={t(
+							'Zielwertregelung noch nicht angebunden.',
+							'Target regulation not connected yet.',
+							'Rregullimi i objektivave ende nuk është lidhur.'
+						)}
+					>
+						{@render icon('info', 'h-5 w-5')}
+					</span>
+				</div>
+
+				<div class="mt-4 divide-y divide-border/60">
+
+					{#each targets as target}
+
+						<div class="grid grid-cols-[1fr_1fr] items-center gap-3 py-2 sm:grid-cols-[1fr_190px_125px]">
+
+							<div class="flex items-center gap-3">
+
+								<span class="shrink-0 text-secondary-text">
+									{@render icon(target.icon, 'h-5 w-5')}
+								</span>
+
+								<span class="text-[13px]">
+									{target.label}
+								</span>
+							</div>
+
+							<div class="flex h-8 items-center overflow-hidden rounded-md border border-border">
+
+								<button
+									type="button"
+									disabled
+									aria-label={`${target.label} -`}
+									class="flex h-full w-9 shrink-0 cursor-not-allowed items-center justify-center border-r border-border text-secondary-text"
+								>
+									{@render icon('minus', 'h-4 w-4')}
+								</button>
+
+								<span class="flex h-full flex-1 items-center justify-center whitespace-nowrap bg-surface-muted/40 px-2 text-[13px] font-semibold tabular-nums">
+									{target.value}
+								</span>
+
+								<button
+									type="button"
+									disabled
+									aria-label={`${target.label} +`}
+									class="flex h-full w-9 shrink-0 cursor-not-allowed items-center justify-center border-l border-border text-secondary-text"
+								>
+									{@render icon('plus', 'h-4 w-4')}
+								</button>
+
+							</div>
+
+							<span class="hidden text-right text-[11px] text-secondary-text sm:block">
+								{target.range}
+							</span>
+
+						</div>
+
+					{/each}
+
+				</div>
+			</section>
+
+			<!-- ZEITPLÄNE -->
+
+			<section class="min-w-0 rounded-lg border border-border bg-surface p-5">
+
+				<div class="flex flex-wrap items-center justify-between gap-3">
+
+					<div class="flex items-center gap-3">
+
+						<span class="text-primary">
+							{@render icon('calendar', 'h-7 w-7')}
+						</span>
+
+						<h2 class="text-lg font-semibold">
+							{t('Zeitpläne', 'Schedules', 'Oraret')}
+						</h2>
+
+					</div>
+
+					<button
+						type="button"
+						disabled
+						class="flex cursor-not-allowed items-center gap-2 rounded-md bg-primary/45 px-4 py-2 text-[12px] font-medium text-white"
+					>
+						{@render icon('plus', 'h-4 w-4')}
+						{t('Zeitplan erstellen', 'Create schedule', 'Krijo orar')}
+					</button>
+
+				</div>
+
+				<div class="mt-5 overflow-x-auto">
+
+					<div class="min-w-[430px]">
+
+						<div class="ml-[140px] flex justify-between text-[11px] tabular-nums text-secondary-text">
+
+							{#each scheduleHours as hour}
+								<span>{hour}</span>
+							{/each}
+
+						</div>
+
+						<div class="relative mt-3">
+
+							<div class="absolute inset-y-0 left-[140px] right-0 grid grid-cols-12 divide-x divide-border/60 border border-border bg-surface-muted/20">
+
+								{#each Array(12) as _}
+									<div></div>
+								{/each}
+
+							</div>
+
+							{#each scheduleRows as row}
+
+								<div class="relative flex h-[33px] items-center">
+
+									<div class="flex w-[140px] shrink-0 items-center gap-3">
+
+										<span class="text-primary">
+											{@render icon(row.icon, 'h-5 w-5')}
+										</span>
+
+										<span class="text-[12px] font-medium">
+											{row.label}
+										</span>
+									</div>
+
+									<div class="h-full flex-1 border-b border-border/60"></div>
+
+								</div>
+
+							{/each}
+
+							<div class="pointer-events-none absolute inset-y-0 left-[140px] right-0 flex items-center justify-center">
+
+								<span class="rounded-md bg-surface/90 px-3 py-1.5 text-[11px] text-secondary-text">
+									{t(
+										'Keine Zeitpläne vorhanden',
+										'No schedules available',
+										'Nuk ka orare'
+									)}
+								</span>
+
+							</div>
+
+						</div>
+					</div>
+				</div>
+
+				<div class="mt-4 flex flex-wrap items-center justify-center gap-6 text-[11px] text-secondary-text">
+
+					<div class="flex items-center gap-2">
+						<span class="h-3.5 w-7 rounded-sm bg-primary/30"></span>
+						{t('Aktiv (geplant)', 'Active (planned)', 'Aktiv (planifikuar)')}
+					</div>
+
+					<div class="flex items-center gap-2">
+						<span class="h-4 w-1 rounded-full bg-primary"></span>
+						{t('Ausführung (kurz)', 'Execution (short)', 'Ekzekutim (i shkurtër)')}
+					</div>
+
+				</div>
+
+			</section>
+
+		</div>
+
+		<!-- STEUERUNGSPROTOKOLL -->
+
+		<section class="mt-4 rounded-lg border border-border bg-surface p-5">
+
+			<div class="mb-4 flex items-center gap-3">
+
+				<span class="text-primary">
+					{@render icon('list', 'h-7 w-7')}
+				</span>
+
+				<h2 class="text-lg font-semibold">
+					{t('Steuerungsprotokoll', 'Control log', 'Regjistri i kontrollit')}
+				</h2>
 
 			</div>
 
-			<button
-				type="button"
-				onclick={updateStatus}
-				disabled={updating || sending}
-				class="text-[12px] font-semibold text-[#416B50] transition-colors hover:text-[#25332B] disabled:cursor-not-allowed disabled:opacity-50"
-			>
-				{updating
-					? m.control_updating()
-					: `${m.control_refresh()} →`}
-			</button>
+			<div class="max-h-[240px] overflow-auto">
 
-		</div>
+				<table class="w-full min-w-[550px] text-left text-[13px]">
+
+					<thead class="border-y border-border">
+						<tr>
+
+							<th class="w-[17%] px-2 py-2.5 font-semibold">
+								{t('Zeit', 'Time', 'Koha')}
+							</th>
+
+							<th class="w-[37%] px-2 py-2.5 font-semibold">
+								{t('Aktion', 'Action', 'Veprimi')}
+							</th>
+
+							<th class="w-[27%] px-2 py-2.5 font-semibold">
+								{t('Ausführung', 'Execution', 'Ekzekutimi')}
+							</th>
+
+							<th class="px-2 py-2.5 font-semibold">
+								{t('Quelle', 'Source', 'Burimi')}
+							</th>
+
+						</tr>
+					</thead>
+
+					<tbody class="divide-y divide-border">
+
+						{#each commands as command}
+
+							<tr>
+
+								<td class="whitespace-nowrap px-2 py-3 tabular-nums">
+									{formatTime(command.time)}
+								</td>
+
+								<td class="px-2 py-3">
+									{command.label}
+								</td>
+
+								<td class="px-2 py-3">
+
+									<div class="flex items-center gap-2 text-secondary-text">
+										{@render icon('info', 'h-4 w-4')}
+
+										{t(
+											'Test · Nicht ausgeführt',
+											'Test · Not executed',
+											'Test · Pa ekzekutim'
+										)}
+									</div>
+
+								</td>
+
+								<td class="px-2 py-3">
+									{command.source}
+								</td>
+
+							</tr>
+
+						{:else}
+
+							<tr>
+								<td colspan="4" class="py-8 text-center">
+
+									<div class="flex flex-col items-center gap-2 text-secondary-text">
+
+										{@render icon('clock', 'h-7 w-7')}
+
+										<p class="text-[13px]">
+											{t(
+												'Noch keine Steuerungsbefehle in dieser Sitzung.',
+												'No control commands in this session yet.',
+												'Ende nuk ka komanda në këtë seancë.'
+											)}
+										</p>
+
+									</div>
+
+								</td>
+							</tr>
+
+						{/each}
+
+					</tbody>
+				</table>
+			</div>
+		</section>
 
 	</main>
-
 </div>
