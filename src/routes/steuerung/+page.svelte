@@ -10,6 +10,7 @@
 
 	let status = $derived(data.status);
 	let latest = $derived(data.latest);
+	let schedules = $derived(data.schedules ?? []);
 
 	let currentTime = $state(Date.now());
 	let lastRefresh = $state(null);
@@ -17,13 +18,12 @@
 	let updating = $state(false);
 	let sending = $state(false);
 	let savingTarget = $state(false);
+	let savingSchedule = $state(false);
 	let refreshError = $state(false);
 
 	let commandMessage = $state('');
 	let commandError = $state(false);
 	let commands = $state([]);
-
-	// Angeforderte Einstellungen
 
 	let requestedMode = $state(null);
 
@@ -198,11 +198,7 @@
 			icon: 'drop',
 			button: t('Starten', 'Start', 'Fillo'),
 			detailIcon: 'soil',
-			detailLabel: t(
-				'Bodenfeuchte',
-				'Soil moisture',
-				'Lagështia e tokës'
-			),
+			detailLabel: t('Bodenfeuchte', 'Soil moisture', 'Lagështia e tokës'),
 			detailValue: formatValue(latest?.soil_moisture_pct, '%')
 		},
 		{
@@ -211,11 +207,7 @@
 			icon: 'flask',
 			button: t('Dosieren', 'Dose', 'Dozo'),
 			detailIcon: 'calendar',
-			detailLabel: t(
-				'Letzte Dosierung',
-				'Last dosing',
-				'Dozimi i fundit'
-			),
+			detailLabel: t('Letzte Dosierung', 'Last dosing', 'Dozimi i fundit'),
 			detailValue: '–'
 		}
 	]);
@@ -331,8 +323,6 @@
 		}
 	]);
 
-	// Zielwert ändern und speichern
-
 	async function changeTarget(target, direction) {
 		if (!testMode || savingTarget || !valid(target.value)) return;
 
@@ -350,7 +340,7 @@
 				},
 				body: JSON.stringify({
 					field: target.field,
-					value: value
+					value
 				})
 			});
 
@@ -363,6 +353,7 @@
 			await invalidateAll();
 
 			commandError = false;
+
 			commandMessage = t(
 				'Zielwert wurde gespeichert.',
 				'Target value saved.',
@@ -371,13 +362,14 @@
 
 		} catch (error) {
 			console.error(error);
-
 			commandError = true;
+
 			commandMessage = t(
 				'Zielwert konnte nicht gespeichert werden.',
 				'Target value could not be saved.',
 				'Vlera e synuar nuk mund të ruhej.'
 			);
+
 		} finally {
 			savingTarget = false;
 		}
@@ -385,16 +377,26 @@
 
 	// ZEITPLÄNE
 
+	let showScheduleForm = $state(false);
+
+	let scheduleComponent = $state('light');
+	let scheduleStart = $state('06:00');
+	let scheduleDuration = $state(12);
+	let schedulePower = $state(80);
+
 	let scheduleRows = $derived([
 		{
+			id: 'light',
 			icon: 'sun',
 			label: t('Beleuchtung', 'Lighting', 'Ndriçimi')
 		},
 		{
+			id: 'water',
 			icon: 'drop',
 			label: t('Bewässerung', 'Irrigation', 'Ujitja')
 		},
 		{
+			id: 'nutrient',
 			icon: 'flask',
 			label: t('Nährstoffe', 'Nutrients', 'Lëndët ushqyese')
 		}
@@ -410,10 +412,112 @@
 		'24:00'
 	];
 
+	// Formular öffnen
+	function openScheduleForm() {
+		scheduleComponent = 'light';
+		scheduleStart = '06:00';
+		scheduleDuration = 12;
+		schedulePower = 80;
+
+		showScheduleForm = true;
+	}
+
+	// Laufzeit an die Komponente anpassen
+	function changeScheduleComponent(event) {
+		if (event.currentTarget.value === 'light') {
+			scheduleDuration = 12;
+		} else {
+			scheduleDuration = 10;
+		}
+	}
+
+	// Zeitplan speichern
+	async function saveSchedule(event) {
+		event.preventDefault();
+
+		if (!testMode || savingSchedule) return;
+
+		savingSchedule = true;
+
+		let duration = scheduleDuration;
+
+		if (scheduleComponent === 'light') {
+			duration = scheduleDuration * 3600;
+		}
+
+		try {
+			const response = await fetch('/api/v1/control-schedules', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					component: scheduleComponent,
+					start_time: scheduleStart,
+					duration_seconds: duration,
+					power_pct: scheduleComponent === 'light' ? schedulePower : null
+				})
+			});
+
+			const result = await response.json();
+
+			if (!response.ok || result.test_only !== true) {
+				throw new Error(result.error ?? 'Speichern fehlgeschlagen');
+			}
+
+			await invalidateAll();
+
+			showScheduleForm = false;
+			commandError = false;
+
+			commandMessage = t(
+				'Zeitplan wurde gespeichert.',
+				'Schedule saved.',
+				'Orari u ruajt.'
+			);
+
+		} catch (error) {
+			console.error(error);
+			commandError = true;
+
+			commandMessage = t(
+				'Zeitplan konnte nicht gespeichert werden.',
+				'Schedule could not be saved.',
+				'Orari nuk mund të ruhej.'
+			);
+
+		} finally {
+			savingSchedule = false;
+		}
+	}
+
+	// Position auf der Zeitleiste berechnen
+	function schedulePosition(schedule) {
+		const parts = schedule.start_time.split(':');
+
+		const minutes = Number(parts[0]) * 60 + Number(parts[1]);
+
+		return minutes / 1440 * 100;
+	}
+
+	// Breite auf der Zeitleiste berechnen
+	function scheduleWidth(schedule) {
+		return schedule.duration_seconds / 86400 * 100;
+	}
+
+	// Laufzeit anzeigen
+	function formatDuration(schedule) {
+		if (schedule.component === 'light') {
+			return formatValue(schedule.duration_seconds / 3600, 'h');
+		}
+
+		return schedule.duration_seconds + ' s';
+	}
+
 	// STATUS AKTUALISIEREN
 
 	async function updateStatus() {
-		if (updating || sending || savingTarget) return;
+		if (updating || sending || savingTarget || savingSchedule) return;
 
 		updating = true;
 
@@ -425,9 +529,11 @@
 			if (!refreshError && status) {
 				lastRefresh = Date.now();
 			}
+
 		} catch (error) {
 			refreshError = true;
 			console.error(error);
+
 		} finally {
 			currentTime = Date.now();
 			updating = false;
@@ -758,7 +864,7 @@
 					<button
 						type="button"
 						onclick={updateStatus}
-						disabled={updating || sending}
+						disabled={updating || sending || savingTarget || savingSchedule}
 						class="flex items-center gap-2 text-[13px] text-secondary-text hover:text-primary"
 					>
 						{@render icon(
@@ -766,25 +872,22 @@
 							`h-[17px] w-[17px] ${updating ? 'animate-spin' : ''}`
 						)}
 
-						{updating
-							? t(
-								'Aktualisierung...',
-								'Refreshing...',
-								'Duke përditësuar...'
-							)
-							: refreshError || data.connectionError
-								? t(
-									'Aktualisierung fehlgeschlagen',
-									'Refresh failed',
-									'Përditësimi dështoi'
-								)
-								: refreshAge === null
-									? '–'
-									: t(
-										`Aktualisiert vor ${refreshAge} s`,
-										`Updated ${refreshAge}s ago`,
-										`Përditësuar para ${refreshAge} s`
-									)}
+						{#if updating}
+							{t('Aktualisierung...', 'Refreshing...', 'Duke përditësuar...')}
+
+						{:else if refreshError || data.connectionError}
+							{t('Aktualisierung fehlgeschlagen', 'Refresh failed', 'Përditësimi dështoi')}
+
+						{:else if refreshAge === null}
+							–
+
+						{:else}
+							{t(
+								`Aktualisiert vor ${refreshAge} s`,
+								`Updated ${refreshAge}s ago`,
+								`Përditësuar para ${refreshAge} s`
+							)}
+						{/if}
 					</button>
 
 				</div>
@@ -919,16 +1022,8 @@
 
 						<p class="mt-0.5 text-[12px] leading-4">
 							{emergencyActive
-								? t(
-									'Not-Aus aktiv',
-									'Emergency stop active',
-									'Ndalimi emergjent aktiv'
-								)
-								: t(
-									'Noch nicht verfügbar',
-									'Not available yet',
-									'Ende jo i disponueshëm'
-								)}
+								? t('Not-Aus aktiv', 'Emergency stop active', 'Ndalimi emergjent aktiv')
+								: t('Noch nicht verfügbar', 'Not available yet', 'Ende jo i disponueshëm')}
 						</p>
 
 					</div>
@@ -1052,11 +1147,9 @@
 							disabled={!manualAvailable}
 							class="w-24 rounded-md border border-border bg-surface px-2.5 py-1.5 text-[13px] disabled:cursor-not-allowed"
 						>
-
 							{#each durations as duration}
 								<option value={duration}>{duration} s</option>
 							{/each}
-
 						</select>
 
 					</div>
@@ -1161,12 +1254,7 @@
 								<button
 									type="button"
 									onclick={() => changeTarget(target, -1)}
-									disabled={
-										!testMode ||
-										savingTarget ||
-										!valid(target.value) ||
-										Number(target.value) <= target.min
-									}
+									disabled={!testMode || savingTarget || !valid(target.value) || Number(target.value) <= target.min}
 									aria-label={`${target.label} -`}
 									class="flex h-full w-9 shrink-0 items-center justify-center border-r border-border text-secondary-text hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40"
 								>
@@ -1184,12 +1272,7 @@
 								<button
 									type="button"
 									onclick={() => changeTarget(target, 1)}
-									disabled={
-										!testMode ||
-										savingTarget ||
-										!valid(target.value) ||
-										Number(target.value) >= target.max
-									}
+									disabled={!testMode || savingTarget || !valid(target.value) || Number(target.value) >= target.max}
 									aria-label={`${target.label} +`}
 									class="flex h-full w-9 shrink-0 items-center justify-center border-l border-border text-secondary-text hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40"
 								>
@@ -1230,19 +1313,150 @@
 
 					<button
 						type="button"
-						disabled
-						class="flex cursor-not-allowed items-center gap-2 rounded-md bg-primary/45 px-4 py-2 text-[12px] font-medium text-white"
+						onclick={openScheduleForm}
+						disabled={!testMode || showScheduleForm || savingSchedule}
+						class="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-[12px] font-medium text-white hover:bg-primary-hover disabled:opacity-50"
 					>
 						{@render icon('plus', 'h-4 w-4')}
 
-						{t(
-							'Zeitplan erstellen',
-							'Create schedule',
-							'Krijo orar'
-						)}
+						{t('Zeitplan erstellen', 'Create schedule', 'Krijo orar')}
 					</button>
 
 				</div>
+
+				<!-- ZEITPLAN FORMULAR -->
+
+				{#if showScheduleForm}
+
+					<form
+						onsubmit={saveSchedule}
+						class="mt-4 rounded-lg border border-border bg-surface-muted/40 p-4"
+					>
+
+						<h3 class="mb-3 text-sm font-semibold">
+							{t('Neuer Zeitplan', 'New schedule', 'Orar i ri')}
+						</h3>
+
+						<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+
+							<!-- Komponente -->
+
+							<label class="flex flex-col gap-1 text-xs">
+
+								{t('Komponente', 'Component', 'Komponenti')}
+
+								<select
+									bind:value={scheduleComponent}
+									onchange={changeScheduleComponent}
+									disabled={savingSchedule}
+									class="rounded-md border border-border bg-surface px-3 py-2 text-sm"
+								>
+									{#each scheduleRows as row}
+										<option value={row.id}>
+											{row.label}
+										</option>
+									{/each}
+								</select>
+
+							</label>
+
+							<!-- Startzeit -->
+
+							<label class="flex flex-col gap-1 text-xs">
+
+								{t('Startzeit', 'Start time', 'Koha e fillimit')}
+
+								<input
+									type="time"
+									bind:value={scheduleStart}
+									disabled={savingSchedule}
+									required
+									class="rounded-md border border-border bg-surface px-3 py-2 text-sm"
+								/>
+
+							</label>
+
+							<!-- Laufzeit -->
+
+							<label class="flex flex-col gap-1 text-xs">
+
+								{t('Laufzeit', 'Duration', 'Kohëzgjatja')}
+								({scheduleComponent === 'light' ? 'h' : 's'})
+
+								<input
+									type="number"
+									bind:value={scheduleDuration}
+									min="1"
+									max={scheduleComponent === 'light' ? 24 : 60}
+									step="1"
+									disabled={savingSchedule}
+									required
+									class="rounded-md border border-border bg-surface px-3 py-2 text-sm"
+								/>
+
+							</label>
+
+							<!-- Leistung -->
+
+							{#if scheduleComponent === 'light'}
+
+								<label class="flex flex-col gap-1 text-xs">
+
+									{t('Leistung', 'Power', 'Fuqia')} (%)
+
+									<input
+										type="number"
+										bind:value={schedulePower}
+										min="1"
+										max="100"
+										step="1"
+										disabled={savingSchedule}
+										required
+										class="rounded-md border border-border bg-surface px-3 py-2 text-sm"
+									/>
+
+								</label>
+
+							{/if}
+
+						</div>
+
+						<p class="mt-3 text-[11px] text-secondary-text">
+							{t(
+								'Tägliche Wiederholung · Testmodus · Lokale Uhrzeit',
+								'Daily repetition · Test mode · Local time',
+								'Përsëritje ditore · Modaliteti testues · Ora lokale'
+							)}
+						</p>
+
+						<div class="mt-4 flex justify-end gap-2">
+
+							<button
+								type="button"
+								onclick={() => showScheduleForm = false}
+								disabled={savingSchedule}
+								class="rounded-md border border-border px-4 py-2 text-xs hover:bg-surface disabled:opacity-50"
+							>
+								{t('Abbrechen', 'Cancel', 'Anulo')}
+							</button>
+
+							<button
+								type="submit"
+								disabled={savingSchedule}
+								class="rounded-md bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+							>
+								{savingSchedule
+									? t('Speichern...', 'Saving...', 'Duke ruajtur...')
+									: t('Speichern', 'Save', 'Ruaj')}
+							</button>
+
+						</div>
+
+					</form>
+
+				{/if}
+
+				<!-- ZEITLEISTE -->
 
 				<div class="mt-5 overflow-x-auto">
 
@@ -1282,23 +1496,67 @@
 
 									</div>
 
-									<div class="h-full flex-1 border-b border-border/60"></div>
+									<div class="relative h-full flex-1 overflow-hidden border-b border-border/60">
+
+										{#each schedules as schedule}
+
+											{#if schedule.component === row.id && schedule.is_active}
+
+												<div
+													class={`absolute top-2 h-[17px] rounded-sm ${
+														schedule.component === 'light'
+															? 'bg-primary/40'
+															: 'bg-primary'
+													}`}
+													style:left={`${schedulePosition(schedule)}%`}
+													style:width={`${scheduleWidth(schedule)}%`}
+													style:min-width="4px"
+													title={`${row.label}: ${schedule.start_time.slice(0, 5)} · ${formatDuration(schedule)}`}
+												></div>
+
+												<!-- Zeitplan über Mitternacht -->
+
+												{#if schedulePosition(schedule) + scheduleWidth(schedule) > 100}
+
+													<div
+														class={`absolute left-0 top-2 h-[17px] rounded-sm ${
+															schedule.component === 'light'
+																? 'bg-primary/40'
+																: 'bg-primary'
+														}`}
+														style:width={`${schedulePosition(schedule) + scheduleWidth(schedule) - 100}%`}
+														title={`${row.label}: ${schedule.start_time.slice(0, 5)} · ${formatDuration(schedule)}`}
+													></div>
+
+												{/if}
+
+											{/if}
+
+										{/each}
+
+									</div>
 
 								</div>
 
 							{/each}
 
-							<div class="pointer-events-none absolute inset-y-0 left-[140px] right-0 flex items-center justify-center">
+							{#if schedules.length === 0}
 
-								<span class="rounded-md bg-surface/90 px-3 py-1.5 text-[11px] text-secondary-text">
-									{t(
-										'Keine Zeitpläne vorhanden',
-										'No schedules available',
-										'Nuk ka orare'
-									)}
-								</span>
+								<div class="pointer-events-none absolute inset-y-0 left-[140px] right-0 flex items-center justify-center">
 
-							</div>
+									<span class="rounded-md bg-surface/90 px-3 py-1.5 text-[11px] text-secondary-text">
+
+										{t(
+											'Keine Zeitpläne vorhanden',
+											'No schedules available',
+											'Nuk ka orare'
+										)}
+
+									</span>
+
+								</div>
+
+							{/if}
 
 						</div>
 
@@ -1306,11 +1564,13 @@
 
 				</div>
 
+				<!-- LEGENDE -->
+
 				<div class="mt-4 flex flex-wrap items-center justify-center gap-6 text-[11px] text-secondary-text">
 
 					<div class="flex items-center gap-2">
 
-						<span class="h-3.5 w-7 rounded-sm bg-primary/30"></span>
+						<span class="h-3.5 w-7 rounded-sm bg-primary/40"></span>
 
 						{t(
 							'Aktiv (geplant)',
@@ -1325,9 +1585,9 @@
 						<span class="h-4 w-1 rounded-full bg-primary"></span>
 
 						{t(
-							'Ausführung (kurz)',
-							'Execution (short)',
-							'Ekzekutim (i shkurtër)'
+							'Kurze geplante Laufzeit',
+							'Short scheduled duration',
+							'Kohëzgjatje e shkurtër e planifikuar'
 						)}
 
 					</div>
