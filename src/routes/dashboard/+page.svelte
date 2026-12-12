@@ -897,25 +897,11 @@
 
 	<AppHeader active="dashboard" />
 
-	<main class="mx-auto max-w-[1600px] pb-3 pt-4">
+	<main class="mx-auto max-w-[1600px] pb-3 pt-3">
 
 		<!-- SEITENKOPF -->
 
-		<div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-
-			<div>
-				<h1 class="text-[28px] font-semibold leading-tight tracking-[-0.04em]">
-					Dashboard
-				</h1>
-
-				<p class="mt-1 text-xs text-secondary-text">
-					{translate(
-						'Übersicht und Zustand deiner BioBox',
-						'Overview and status of your BioBox',
-						'Pasqyra dhe gjendja e BioBox-it tënd'
-					)}
-				</p>
-			</div>
+		<div class="mb-3 flex flex-wrap items-center justify-end gap-3">
 
 			<div class="flex flex-wrap items-center gap-2">
 
@@ -1301,7 +1287,7 @@
 							{m.plant_health()}
 						</h3>
 
-						<p class="mt-0.5 text-[10px] text-secondary-text">
+						<p class="mt-0.5 text-[11px] text-secondary-text">
 							{m.plant_health_result()}
 						</p>
 
@@ -1317,9 +1303,9 @@
 
 				</div>
 
-				<div class="my-3 flex flex-1 flex-wrap items-center justify-center gap-3">
+				<div class="my-3 flex flex-1 flex-wrap items-center justify-center gap-5 px-2">
 
-					<div class="relative h-[108px] w-[108px] shrink-0">
+					<div class="relative h-[140px] w-[140px] shrink-0">
 
 						<canvas
 							use:chartAction={healthConfig(healthScore)}
@@ -1329,11 +1315,11 @@
 
 						<div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
 
-							<span class="text-[29px] font-semibold leading-none tracking-tight">
+							<span class="text-[34px] font-semibold leading-none tracking-tight">
 								{formatValue(healthScore)}
 							</span>
 
-							<span class="mt-1 text-[10px] text-secondary-text">
+							<span class="mt-1 text-[11px] text-secondary-text">
 								/ 100
 							</span>
 
@@ -1341,15 +1327,15 @@
 
 					</div>
 
-					<div class="min-w-[105px] flex-1 space-y-2">
+					<div class="min-w-[100px] space-y-3">
 
 						<div>
 
-							<p class="text-[10px] text-secondary-text">
+							<p class="text-[11px] text-secondary-text">
 								{m.plant_coverage()}
 							</p>
 
-							<p class="text-xs font-semibold text-primary">
+							<p class="text-[14px] font-semibold text-primary">
 								{formatValue(
 									data.plantHealth?.canopy_cover_pct,
 									'%'
@@ -1360,11 +1346,11 @@
 
 						<div>
 
-							<p class="text-[10px] text-secondary-text">
+							<p class="text-[11px] text-secondary-text">
 								{m.plant_yellowing()}
 							</p>
 
-							<p class="text-xs font-semibold text-warning">
+							<p class="text-[14px] font-semibold text-warning">
 								{formatValue(
 									data.plantHealth?.yellow_fraction_pct,
 									'%'
@@ -1375,11 +1361,11 @@
 
 						<div>
 
-							<p class="text-[10px] text-secondary-text">
+							<p class="text-[11px] text-secondary-text">
 								{m.plant_leaf_area()}
 							</p>
 
-							<p class="text-xs font-semibold text-primary">
+							<p class="text-[14px] font-semibold text-primary">
 								{formatValue(
 									data.plantHealth?.leaf_area_cm2,
 									'cm²'
@@ -1405,10 +1391,16 @@
 
 					{:else}
 
-						<p class="text-[10px] text-secondary-text">
+						<p class="text-[11px] text-secondary-text">
 							{m.plant_no_health_rating()}
 						</p>
 
+					{/if}
+
+					{#if data.plantHealth?.health_status === 'provisional_reference' || (healthScore !== null && !data.plantHealth?.reference_approved_at)}
+						<span class="text-right text-[10px] text-warning">
+							{translate('Vorläufige Referenz', 'Provisional reference', 'Referencë paraprake')}
+						</span>
 					{/if}
 
 				</div>
@@ -1435,26 +1427,26 @@
 			<section class="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-3">
 
 				<h3 class="text-sm font-semibold">
-					{m.plant_current_image()}
+					{translate('Letzte analysierte Aufnahme', 'Latest analysed image', 'Imazhi i fundit i analizuar')}
 				</h3>
 
-				<p class="mt-0.5 text-[10px] text-secondary-text">
-					{m.plant_latest_image()}
+				<p class="mt-0.5 text-[11px] text-secondary-text">
+					{translate('Aufnahme zur angezeigten Gesundheitsbewertung', 'Image corresponding to the health assessment', 'Imazhi që i përket vlerësimit të shëndetit')}
 				</p>
 
-				<div class="relative mt-3 h-[145px] overflow-hidden rounded-md border border-border bg-surface-muted">
+				<div class="relative mt-3 min-h-[185px] flex-1 overflow-hidden rounded-md border border-border bg-surface-muted">
 
 					{#if imageAvailable(data.latestImage?.file_path)}
 
 						<img
 							src={data.latestImage.file_path}
 							alt={m.plant_image_alt()}
-							class="h-full w-full object-cover"
+							class="absolute inset-0 h-full w-full object-contain"
 						/>
 
 					{:else}
 
-						<div class="flex h-full flex-col items-center justify-center gap-2 px-3 text-center">
+						<div class="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 text-center">
 
 							<svg
 								viewBox="0 0 24 24"
@@ -1491,7 +1483,7 @@
 
 				</div>
 
-				<div class="mt-auto pt-3">
+				<div class="pt-3">
 
 					<a
 						href="/pflanzenanalyse"
