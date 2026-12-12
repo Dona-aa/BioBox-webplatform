@@ -604,131 +604,13 @@
 
 	<AppHeader active="live-daten" />
 
-	<main class="mx-auto max-w-[1600px] pb-6 pt-5">
-
-		<!-- SEITENKOPF -->
-
-		<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
-
-			<div>
-
-				<h1 class="text-[28px] font-semibold leading-tight tracking-[-0.04em]">
-					{m.header_live_data()}
-				</h1>
-
-				<p class="mt-1 text-[13px] text-secondary-text">
-
-					{translate(
-						'Aktuelle Umweltbedingungen und Versorgung deiner Pflanze.',
-						'Current environmental conditions and plant resources.',
-						'Kushtet aktuale mjedisore dhe furnizimi i bimës.'
-					)}
-
-				</p>
-
-			</div>
-			
-
-			<!-- STATUS UND AKTUALISIERUNG -->
-
-			<div class="flex flex-wrap items-center gap-4">
-
-				<!-- LETZTE MESSUNG -->
-
-				<div class="flex items-center gap-2 text-[12px]">
-
-					<span class="text-secondary-text">
-						{m.dashboard_last_measurement()}:
-					</span>
-
-					<span class="font-medium tabular-nums text-primary-text">
-						{formatDateTime(latest?.measured_at)}
-					</span>
-
-				</div>
-
-				<div class="flex items-center gap-3 rounded-lg border border-border bg-surface px-4 py-2.5">
-
-					<div class="flex items-center gap-2">
-
-						<span class={`h-2.5 w-2.5 rounded-full ${
-							isLive
-								? 'bg-success'
-								: data.connectionError
-									? 'bg-danger'
-									: 'bg-inactive'
-						}`}></span>
-
-						<span class={`text-[13px] font-semibold ${
-							isLive ? 'text-success' : 'text-secondary-text'
-						}`}>
-
-							{isLive
-								? 'Live'
-								: 'Offline'}
-
-						</span>
-
-					</div>
-
-					<div class="h-5 w-px bg-border"></div>
-
-					<button
-						type="button"
-						onclick={updateData}
-						disabled={updating}
-						class="flex items-center gap-2 text-[13px] text-secondary-text transition-colors hover:text-primary"
-						title={translate(
-							'Jetzt aktualisieren',
-							'Refresh now',
-							'Përditëso tani'
-						)}
-					>
-
-						{@render icon(
-							'refresh',
-							`h-[17px] w-[17px] ${
-								updating ? 'animate-spin' : ''
-							}`
-						)}
-
-						<span class="whitespace-nowrap">
-
-							{updating
-								? translate(
-									'Aktualisierung...',
-									'Refreshing...',
-									'Duke përditësuar...'
-								)
-								: data.connectionError
-									? translate(
-										'Aktualisierung fehlgeschlagen',
-										'Refresh failed',
-										'Përditësimi dështoi'
-									)
-									: translate(
-										`Aktualisiert vor ${refreshAge} s`,
-										`Updated ${refreshAge}s ago`,
-										`Përditësuar para ${refreshAge} s`
-									)}
-
-						</span>
-
-					</button>
-
-				</div>
-
-				
-
-			</div>
-
-		</div>
+	<main class="mx-auto max-w-[1600px] pb-6 pt-2">
 
 		<!-- HINWEIS -->
 
 		{#if !isLive}
 
-			<div class="mb-4 flex items-center gap-2 rounded-md border border-warning/20 bg-warning-light px-4 py-3">
+			<div class="mb-3 flex items-center gap-2 rounded-md border border-warning/20 bg-warning-light px-4 py-2.5">
 
 				<span class="shrink-0 text-warning">
 					{@render icon('info')}
@@ -982,6 +864,98 @@
 						{@render icon('arrow', 'h-4 w-4')}
 
 					</a>
+
+				</div>
+
+				<!-- STATUS UND AKTUALISIERUNG -->
+				<div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-3">
+
+					<!-- LETZTE MESSUNG -->
+
+					<div class="flex items-center gap-2 text-[12px]">
+
+						<span class="text-secondary-text">
+							{m.dashboard_last_measurement()}:
+						</span>
+
+						<span class="font-medium tabular-nums text-primary-text">
+							{formatDateTime(latest?.measured_at)}
+						</span>
+
+					</div>
+
+					<div class="flex items-center gap-3 rounded-lg border border-border bg-surface px-4 py-2.5">
+
+						<div class="flex items-center gap-2">
+
+							<span class={`h-2.5 w-2.5 rounded-full ${
+								isLive
+									? 'bg-success'
+									: data.connectionError
+										? 'bg-danger'
+										: 'bg-inactive'
+							}`}></span>
+
+							<span class={`text-[13px] font-semibold ${
+								isLive ? 'text-success' : 'text-secondary-text'
+							}`}>
+
+								{isLive
+									? 'Live'
+									: 'Offline'}
+
+							</span>
+
+						</div>
+
+						<div class="h-5 w-px bg-border"></div>
+
+						<button
+							type="button"
+							onclick={updateData}
+							disabled={updating}
+							class="flex items-center gap-2 text-[13px] text-secondary-text transition-colors hover:text-primary"
+							title={translate(
+								'Jetzt aktualisieren',
+								'Refresh now',
+								'Përditëso tani'
+							)}
+						>
+
+							{@render icon(
+								'refresh',
+								`h-[17px] w-[17px] ${
+									updating ? 'animate-spin' : ''
+								}`
+							)}
+
+							<span class="whitespace-nowrap">
+
+								{updating
+									? translate(
+										'Aktualisierung...',
+										'Refreshing...',
+										'Duke përditësuar...'
+									)
+									: data.connectionError
+										? translate(
+											'Aktualisierung fehlgeschlagen',
+											'Refresh failed',
+											'Përditësimi dështoi'
+										)
+										: translate(
+											`Aktualisiert vor ${refreshAge} s`,
+											`Updated ${refreshAge}s ago`,
+											`Përditësuar para ${refreshAge} s`
+										)}
+
+							</span>
+
+						</button>
+
+					</div>
+
+
 
 				</div>
 
