@@ -1,36 +1,49 @@
 import { json } from '@sveltejs/kit';
 import { db } from '$lib/server/db.js';
 
+function numberOrNull(value) {
+	return value == null ? null : Number(value);
+}
+
 function formatStatus(row) {
+	const hardwareEstop = row.estop_active == null
+		? null
+		: Number(row.estop_active) === 1;
+
+	const softwareEstop = row.software_estop_active == null
+		? null
+		: Number(row.software_estop_active) === 1;
+
 	return {
 		device_id: row.device_code,
-		reported_at: new Date(row.reported_at).toISOString(),
-		mode: row.mode,
-		estop_active: Boolean(row.estop_active),
-		led_duty_pct: Number(row.led_duty_pct),
-		heater_duty_pct: Number(row.heater_duty_pct),
-		fan_duty_pct: Number(row.fan_duty_pct),
 
-		fan_rpm:
-			row.fan_rpm === null
-				? null
-				: Number(row.fan_rpm),
+		reported_at: row.reported_at
+			? new Date(row.reported_at).toISOString()
+			: null,
 
-		plate_temp_c:
-			row.plate_temp_c === null
-				? null
-				: Number(row.plate_temp_c),
+		mode: row.mode ?? null,
 
-		fin_temp_c:
-			row.fin_temp_c === null
-				? null
-				: Number(row.fin_temp_c),
+		estop_active: softwareEstop === true || hardwareEstop === true,
+		hardware_estop_active: hardwareEstop,
+		software_estop_active: softwareEstop,
 
-		pump_water_ms: Number(row.pump_water_ms),
-		pump_nutrient_ms: Number(row.pump_nutrient_ms),
-		heartbeat_ok: Boolean(row.heartbeat_ok),
-		faults: row.faults,
-		firmware_version: row.firmware_version
+		led_duty_pct: numberOrNull(row.led_duty_pct),
+		heater_duty_pct: numberOrNull(row.heater_duty_pct),
+		fan_duty_pct: numberOrNull(row.fan_duty_pct),
+
+		fan_rpm: numberOrNull(row.fan_rpm),
+		plate_temp_c: numberOrNull(row.plate_temp_c),
+		fin_temp_c: numberOrNull(row.fin_temp_c),
+
+		pump_water_ms: numberOrNull(row.pump_water_ms),
+		pump_nutrient_ms: numberOrNull(row.pump_nutrient_ms),
+
+		heartbeat_ok: row.heartbeat_ok == null
+			? null
+			: Number(row.heartbeat_ok) === 1,
+
+		faults: row.faults ?? null,
+		firmware_version: row.firmware_version ?? null
 	};
 }
 
@@ -38,12 +51,14 @@ export async function GET({ url }) {
 	try {
 		const from = url.searchParams.get('from');
 		const to = url.searchParams.get('to');
+		const deviceId = url.searchParams.get('device_id');
 
-		// No range -> newest actuator state
+		// Aktuellen Systemstatus laden
 		if (!from && !to) {
 			const [rows] = await db.execute(
 				`SELECT
 					d.device_code,
+					d.software_estop_active,
 					a.reported_at,
 					a.mode,
 					a.estop_active,
@@ -58,10 +73,14 @@ export async function GET({ url }) {
 					a.heartbeat_ok,
 					a.faults,
 					a.firmware_version
-				 FROM actuator_states a
-				 JOIN devices d ON d.id = a.device_id
+				 FROM devices d
+				 LEFT JOIN actuator_states a
+				 ON a.device_id = d.id
+				 WHERE (? IS NULL OR d.device_code = ?)
+				 AND (? IS NOT NULL OR a.reported_at IS NOT NULL)
 				 ORDER BY a.reported_at DESC
-				 LIMIT 1`
+				 LIMIT 1`,
+				[deviceId, deviceId, deviceId]
 			);
 
 			if (rows.length === 0) {
@@ -74,9 +93,12 @@ export async function GET({ url }) {
 			return json(formatStatus(rows[0]));
 		}
 
+		// Zeitraum überprüfen
 		if (!from || !to) {
 			return json(
-				{ message: 'from und to müssen gemeinsam angegeben werden' },
+				{
+					message: 'from und to müssen gemeinsam angegeben werden'
+				},
 				{ status: 422 }
 			);
 		}
@@ -95,7 +117,7 @@ export async function GET({ url }) {
 			);
 		}
 
-		// Last known state before the requested interval
+		// Letzter Hardwarezustand vor dem Zeitraum
 		const [beforeRows] = await db.execute(
 			`SELECT
 				d.device_code,
@@ -116,12 +138,13 @@ export async function GET({ url }) {
 			 FROM actuator_states a
 			 JOIN devices d ON d.id = a.device_id
 			 WHERE a.reported_at < ?
+			 AND (? IS NULL OR d.device_code = ?)
 			 ORDER BY a.reported_at DESC
 			 LIMIT 1`,
-			[fromDate]
+			[fromDate, deviceId, deviceId]
 		);
 
-		// All state changes inside the interval
+		// Hardwarezustände innerhalb des Zeitraums
 		const [rangeRows] = await db.execute(
 			`SELECT
 				d.device_code,
@@ -142,8 +165,9 @@ export async function GET({ url }) {
 			 FROM actuator_states a
 			 JOIN devices d ON d.id = a.device_id
 			 WHERE a.reported_at BETWEEN ? AND ?
+			 AND (? IS NULL OR d.device_code = ?)
 			 ORDER BY a.reported_at ASC`,
-			[fromDate, toDate]
+			[fromDate, toDate, deviceId, deviceId]
 		);
 
 		return json({
@@ -154,6 +178,7 @@ export async function GET({ url }) {
 
 			states: rangeRows.map(formatStatus)
 		});
+
 	} catch (error) {
 		console.error('Fehler beim Laden der Statusdaten:', error);
 
@@ -164,6 +189,7 @@ export async function GET({ url }) {
 	}
 }
 
+// Statusdaten vom Gerät empfangen
 export async function POST({ request }) {
 	let data;
 
@@ -184,7 +210,7 @@ export async function POST({ request }) {
 		'SAFE_MODE'
 	];
 
-	// Check structure and data types
+	// Struktur und Datentypen überprüfen
 	if (
 		!data ||
 
@@ -227,7 +253,7 @@ export async function POST({ request }) {
 		);
 	}
 
-	// Check ranges
+	// Wertebereiche überprüfen
 	if (
 		data.led_duty_pct < 0 ||
 		data.led_duty_pct > 100 ||
@@ -259,7 +285,7 @@ export async function POST({ request }) {
 	}
 
 	try {
-		// Convert device code to internal database ID
+		// Interne Geräte-ID ermitteln
 		const [devices] = await db.execute(
 			`SELECT id
 			 FROM devices
@@ -277,6 +303,7 @@ export async function POST({ request }) {
 
 		const deviceId = devices[0].id;
 
+		// Gemeldete Hardwarezustände speichern
 		await db.execute(
 			`INSERT INTO actuator_states
 				(
@@ -320,6 +347,7 @@ export async function POST({ request }) {
 			{ message: 'Statusdaten wurden gespeichert' },
 			{ status: 201 }
 		);
+
 	} catch (error) {
 		if (error.code === 'ER_DUP_ENTRY') {
 			return json({

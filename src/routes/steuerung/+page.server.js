@@ -6,9 +6,11 @@ export async function load({ fetch }) {
 	let commands = [];
 	let connectionError = false;
 
-	// Systemstatus laden
+	// Systemstatus des Testgeräts laden
 	try {
-		const response = await fetch('/api/v1/status');
+		const response = await fetch(
+			'/api/v1/status?device_id=biobox-sim-01'
+		);
 
 		if (response.ok) {
 			status = await response.json();
@@ -27,7 +29,7 @@ export async function load({ fetch }) {
 		if (response.ok) {
 			const result = await response.json();
 
-			if (!status || result.device_id === status.device_id) {
+			if (result.device_id === 'biobox-sim-01') {
 				latest = result;
 			}
 		}
@@ -51,7 +53,11 @@ export async function load({ fetch }) {
 		const response = await fetch('/api/v1/control-schedules');
 
 		if (response.ok) {
-			schedules = await response.json();
+			const result = await response.json();
+
+			if (Array.isArray(result)) {
+				schedules = result;
+			}
 		}
 	} catch (error) {
 		console.error('Zeitpläne konnten nicht geladen werden:', error);
@@ -62,7 +68,11 @@ export async function load({ fetch }) {
 		const response = await fetch('/api/v1/actuators/history');
 
 		if (response.ok) {
-			commands = await response.json();
+			const result = await response.json();
+
+			if (Array.isArray(result)) {
+				commands = result;
+			}
 		}
 	} catch (error) {
 		console.error('Steuerungsprotokoll konnte nicht geladen werden:', error);

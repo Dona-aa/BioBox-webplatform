@@ -20,10 +20,15 @@
 	let sending = $state(false);
 	let savingTarget = $state(false);
 	let savingSchedule = $state(false);
+	let savingEstop = $state(false);
 	let refreshError = $state(false);
 
 	let commandMessage = $state('');
 	let commandError = $state(false);
+
+	let estopMessage = $state('');
+	let estopError = $state(false);
+	let requestedEstop = $state(null);
 
 	let requestedMode = $state(null);
 
@@ -42,9 +47,23 @@
 	let isManual = $derived(selectedMode === 'MANUAL');
 	let isAuto = $derived(selectedMode === 'AUTO');
 
+	let softwareEstop = $derived(
+		requestedEstop ?? status?.software_estop_active === true
+	);
+
+	let hardwareEstop = $derived(
+		status?.hardware_estop_active === true
+	);
+
 	let emergencyActive = $derived(
-		status?.estop_active === true ||
-		status?.estop_active === 1
+		softwareEstop || hardwareEstop
+	);
+
+	let estopStatusKnown = $derived(
+		status?.device_id === 'biobox-sim-01' &&
+		typeof status?.software_estop_active === 'boolean' &&
+		!data.connectionError &&
+		!refreshError
 	);
 
 	let isOnline = $derived(
@@ -55,9 +74,11 @@
 
 	let manualAvailable = $derived(
 		testMode &&
+		estopStatusKnown &&
 		isManual &&
 		!emergencyActive &&
-		!sending
+		!sending &&
+		!savingEstop
 	);
 
 	let refreshAge = $derived(
@@ -126,6 +147,129 @@
 		const age = currentTime - new Date(value).getTime();
 
 		return age >= 0 && age <= 120000;
+	}
+
+	// SOFTWARE NOT-AUS
+
+	async function toggleEmergencyStop() {
+		if (!testMode || savingEstop || sending || !estopStatusKnown) return;
+
+		estopMessage = '';
+		estopError = false;
+
+		if (hardwareEstop && softwareEstop) {
+			estopError = true;
+			estopMessage = t(
+				'Der Hardware-Not-Aus ist weiterhin aktiv.',
+				'The hardware emergency stop is still active.',
+				'Ndalimi emergjent i pajisjes është ende aktiv.'
+			);
+
+			return;
+		}
+
+		const activate = !softwareEstop;
+
+		const confirmed = window.confirm(
+			activate
+				? t(
+					'Software Not-Aus aktivieren? Alle manuellen Steuerungsbefehle und Moduswechsel werden im Testmodus gesperrt.',
+					'Activate the software emergency stop? Manual control commands and mode changes will be blocked in test mode.',
+					'Aktivizo ndalimin emergjent të softuerit? Komandat manuale dhe ndryshimet e modalitetit do të bllokohen.'
+				)
+				: t(
+					'Software Not-Aus wirklich aufheben? Dadurch werden Steuerungsbefehle im Testmodus wieder erlaubt.',
+					'Release the software emergency stop? Test control commands will be allowed again.',
+					'Çaktivizo ndalimin emergjent të softuerit? Komandat testuese do të lejohen përsëri.'
+				)
+		);
+
+		if (!confirmed) return;
+
+		savingEstop = true;
+		commandMessage = '';
+
+		try {
+			const response = await fetch('/api/v1/actuators/command', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({
+					component: 'estop',
+					action: activate ? 'activate' : 'deactivate'
+				})
+			});
+
+			const result = await response.json();
+
+			if (result.code === 'HARDWARE_ESTOP_ACTIVE') {
+				estopError = true;
+				estopMessage = t(
+					'Der Hardware-Not-Aus kann nicht über die Website aufgehoben werden.',
+					'The hardware emergency stop cannot be released through the website.',
+					'Ndalimi emergjent i pajisjes nuk mund të çaktivizohet nga faqja.'
+				);
+
+				await invalidateAll();
+
+				return;
+			}
+
+			if (
+				!response.ok ||
+				result.test_only !== true ||
+				typeof result.software_estop_active !== 'boolean'
+			) {
+				throw new Error(result.error ?? 'Not-Aus fehlgeschlagen');
+			}
+
+			requestedEstop = result.software_estop_active;
+
+			// Alte manuelle Sollwerte zurücksetzen
+			if (activate) {
+				requestedPower = {
+					light: null,
+					fan: null,
+					heater: null
+				};
+
+				requestedMode = null;
+			}
+
+			await invalidateAll();
+
+			if (status?.software_estop_active === requestedEstop) {
+				requestedEstop = null;
+			}
+
+			estopMessage = activate
+				? t(
+					'Software Not-Aus aktiv. Teststeuerung gesperrt.',
+					'Software emergency stop active. Test controls locked.',
+					'Ndalimi emergjent aktiv. Kontrolli testues është bllokuar.'
+				)
+				: t(
+					'Software Not-Aus aufgehoben. Teststeuerung wieder verfügbar.',
+					'Software emergency stop released. Test controls available again.',
+					'Ndalimi emergjent u çaktivizua. Kontrolli testues është përsëri i disponueshëm.'
+				);
+
+		} catch (error) {
+			console.error(error);
+
+			estopError = true;
+			estopMessage = t(
+				'Software Not-Aus konnte nicht geändert werden. Bitte aktualisiere den Status.',
+				'Software emergency stop could not be changed. Please refresh the status.',
+				'Ndalimi emergjent nuk mund të ndryshohej. Përditëso statusin.'
+			);
+
+			refreshError = true;
+
+		} finally {
+			savingEstop = false;
+		}
 	}
 
 	// AKTOREN
@@ -609,8 +753,6 @@
 		clearScheduleError();
 		clearScheduleFeedback();
 
-		const duration = scheduleSeconds;
-
 		const method = editingScheduleId !== null
 			? 'PATCH'
 			: 'POST';
@@ -625,7 +767,7 @@
 					id: editingScheduleId,
 					component: scheduleComponent,
 					start_time: scheduleStart,
-					duration_seconds: duration,
+					duration_seconds: scheduleSeconds,
 					power_pct: scheduleComponent === 'light'
 						? schedulePower
 						: null
@@ -870,6 +1012,9 @@
 			case 'mode':
 				return t('Betriebsmodus', 'Operating mode', 'Modaliteti');
 
+			case 'estop':
+				return t('Software Not-Aus', 'Software emergency stop', 'Ndalimi emergjent');
+
 			default:
 				return component;
 		}
@@ -904,6 +1049,24 @@
 
 	function commandLabel(command) {
 		const name = componentName(command.component);
+
+		if (command.component === 'estop') {
+			if (command.action === 'activate') {
+				return t(
+					'Software Not-Aus aktiviert',
+					'Software emergency stop activated',
+					'Ndalimi emergjent u aktivizua'
+				);
+			}
+
+			if (command.action === 'deactivate') {
+				return t(
+					'Software Not-Aus aufgehoben',
+					'Software emergency stop released',
+					'Ndalimi emergjent u çaktivizua'
+				);
+			}
+		}
 
 		switch (command.action) {
 			case 'auto':
@@ -946,27 +1109,27 @@
 	}
 
 	function commandStatus(command) {
+		if (
+			command.component === 'estop' &&
+			command.status === 'cancelled' &&
+			['activate', 'deactivate'].includes(command.action)
+		) {
+			return t(
+				'Software · Gespeichert',
+				'Software · Saved',
+				'Softuer · Ruajtur'
+			);
+		}
+
 		switch (command.status) {
 			case 'executed':
-				return t(
-					'Ausgeführt',
-					'Executed',
-					'Ekzekutuar'
-				);
+				return t('Ausgeführt', 'Executed', 'Ekzekutuar');
 
 			case 'pending':
-				return t(
-					'Ausstehend',
-					'Pending',
-					'Në pritje'
-				);
+				return t('Ausstehend', 'Pending', 'Në pritje');
 
 			case 'failed':
-				return t(
-					'Fehlgeschlagen',
-					'Failed',
-					'Dështuar'
-				);
+				return t('Fehlgeschlagen', 'Failed', 'Dështuar');
 
 			case 'cancelled':
 				return t(
@@ -976,11 +1139,7 @@
 				);
 
 			case 'expired':
-				return t(
-					'Abgelaufen',
-					'Expired',
-					'Skaduar'
-				);
+				return t('Abgelaufen', 'Expired', 'Skaduar');
 
 			default:
 				return command.status;
@@ -989,20 +1148,38 @@
 
 	function commandStatusColor(command) {
 		if (command.status === 'executed') return 'text-success';
-
 		if (command.status === 'failed') return 'text-danger';
-
 		if (command.status === 'pending') return 'text-warning';
+
+		if (
+			command.component === 'estop' &&
+			command.action === 'activate' &&
+			command.status === 'cancelled'
+		) {
+			return 'text-danger';
+		}
 
 		return 'text-secondary-text';
 	}
 
 	function commandStatusIcon(command) {
 		if (command.status === 'executed') return 'check';
-
 		if (command.status === 'failed') return 'warning';
-
 		if (command.status === 'pending') return 'clock';
+
+		if (
+			command.component === 'estop' &&
+			command.action === 'activate'
+		) {
+			return 'warning';
+		}
+
+		if (
+			command.component === 'estop' &&
+			command.action === 'deactivate'
+		) {
+			return 'check';
+		}
 
 		return 'info';
 	}
@@ -1010,7 +1187,13 @@
 	// STATUS AKTUALISIEREN
 
 	async function updateStatus() {
-		if (updating || sending || savingTarget || savingSchedule) return;
+		if (
+			updating ||
+			sending ||
+			savingTarget ||
+			savingSchedule ||
+			savingEstop
+		) return;
 
 		updating = true;
 
@@ -1021,6 +1204,10 @@
 
 			if (!refreshError && status) {
 				lastRefresh = Date.now();
+
+				if (typeof status.software_estop_active === 'boolean') {
+					requestedEstop = null;
+				}
 			}
 
 		} catch (error) {
@@ -1036,7 +1223,13 @@
 	// TESTBEFEHLE SENDEN
 
 	async function sendCommand(component, action, value = null) {
-		if (!testMode || sending || emergencyActive) return false;
+		if (
+			!testMode ||
+			!estopStatusKnown ||
+			sending ||
+			savingEstop ||
+			emergencyActive
+		) return false;
 
 		if (component !== 'mode' && !isManual) {
 			return false;
@@ -1060,6 +1253,19 @@
 			});
 
 			const result = await response.json();
+
+			if (result.code === 'ESTOP_ACTIVE') {
+				await invalidateAll();
+
+				estopError = true;
+				estopMessage = t(
+					'Not-Aus ist aktiv. Steuerung gesperrt.',
+					'Emergency stop active. Controls locked.',
+					'Ndalimi emergjent është aktiv. Kontrolli është bllokuar.'
+				);
+
+				return false;
+			}
 
 			if (
 				!response.ok ||
@@ -1235,6 +1441,14 @@
 
 		{:else if name === 'close'}
 			<path d="m6 6 12 12M18 6 6 18"/>
+
+		{:else if name === 'lock'}
+			<rect x="5" y="10" width="14" height="11" rx="2"/>
+			<path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+
+		{:else if name === 'unlock'}
+			<rect x="5" y="10" width="14" height="11" rx="2"/>
+			<path d="M8 10V7a4 4 0 0 1 8 0M12 14v3"/>
 		{/if}
 	</svg>
 {/snippet}
@@ -1251,7 +1465,7 @@
 		onclick={action}
 		class={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
 			active ? 'bg-primary' : 'bg-[#D4D8D3]'
-		} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+		} ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
 	>
 		<span
 			class={`absolute top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-all ${
@@ -1275,7 +1489,7 @@
 			disabled={!manualAvailable}
 			oninput={(event) => previewPower(actuator, event)}
 			onchange={() => changePower(actuator)}
-			class="relative z-10 w-full cursor-pointer accent-primary disabled:cursor-not-allowed"
+			class="relative z-10 w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
 		/>
 	</div>
 {/snippet}
@@ -1347,7 +1561,7 @@
 					<button
 						type="button"
 						onclick={updateStatus}
-						disabled={updating || sending || savingTarget || savingSchedule}
+						disabled={updating || sending || savingTarget || savingSchedule || savingEstop}
 						class="flex items-center gap-2 text-[13px] text-secondary-text hover:text-primary"
 					>
 						{@render icon(
@@ -1432,13 +1646,13 @@
 				<button
 					type="button"
 					onclick={() => changeMode('auto')}
-					disabled={!testMode || sending || emergencyActive || isAuto}
+					disabled={!testMode || !estopStatusKnown || sending || savingEstop || emergencyActive || isAuto}
 					aria-pressed={isAuto}
 					class={`flex min-h-[76px] items-center gap-4 rounded-lg border px-5 py-3 text-left transition-colors ${
 						isAuto
 							? 'border-primary bg-accent-light'
 							: 'border-border bg-surface hover:bg-surface-muted'
-					}`}
+					} ${emergencyActive ? 'cursor-not-allowed opacity-50' : ''}`}
 				>
 
 					<span class={isAuto ? 'text-primary' : 'text-secondary-text'}>
@@ -1468,13 +1682,13 @@
 				<button
 					type="button"
 					onclick={() => changeMode('manual')}
-					disabled={!testMode || sending || emergencyActive || isManual}
+					disabled={!testMode || !estopStatusKnown || sending || savingEstop || emergencyActive || isManual}
 					aria-pressed={isManual}
 					class={`flex min-h-[76px] items-center gap-4 rounded-lg border px-5 py-3 text-left transition-colors ${
 						isManual
 							? 'border-primary bg-accent-light'
 							: 'border-border bg-surface hover:bg-surface-muted'
-					}`}
+					} ${emergencyActive ? 'cursor-not-allowed opacity-50' : ''}`}
 				>
 
 					<span class={isManual ? 'text-primary' : 'text-secondary-text'}>
@@ -1499,28 +1713,66 @@
 
 				</button>
 
-				<!-- NOT-AUS -->
+				<!-- SOFTWARE NOT-AUS -->
 
 				<button
 					type="button"
-					disabled
-					class={`flex min-h-[76px] cursor-not-allowed items-center gap-4 rounded-lg border border-danger/60 bg-danger-light px-5 py-3 text-left text-danger ${
-						emergencyActive ? 'ring-2 ring-danger/30' : ''
+					onclick={toggleEmergencyStop}
+					disabled={!testMode || !estopStatusKnown || savingEstop || sending || (hardwareEstop && softwareEstop)}
+					aria-pressed={softwareEstop}
+					class={`flex min-h-[76px] items-center gap-4 rounded-lg border px-5 py-3 text-left transition-colors disabled:cursor-not-allowed ${
+						emergencyActive
+							? 'border-danger bg-danger text-white'
+							: 'border-danger/60 bg-danger-light text-danger hover:border-danger'
 					}`}
 				>
 
-					{@render icon('warning', 'h-8 w-8 shrink-0')}
+					{@render icon(
+						emergencyActive ? 'lock' : 'warning',
+						'h-8 w-8 shrink-0'
+					)}
 
 					<div>
 
 						<p class="text-[16px] font-semibold">
-							{t('Not-Aus', 'Emergency stop', 'Ndalim emergjent')}
+							{savingEstop
+								? t('Bitte warten...', 'Processing...', 'Duke përpunuar...')
+								: softwareEstop
+									? t('Not-Aus aufheben', 'Release stop', 'Çaktivizo ndalimin')
+									: t('Not-Aus', 'Emergency stop', 'Ndalim emergjent')}
 						</p>
 
 						<p class="mt-0.5 text-[12px] leading-4">
-							{emergencyActive
-								? t('Not-Aus aktiv', 'Emergency stop active', 'Ndalimi emergjent aktiv')
-								: t('Noch nicht verfügbar', 'Not available yet', 'Ende jo i disponueshëm')}
+
+							{#if hardwareEstop}
+								{t(
+									'Hardware-Not-Aus aktiv',
+									'Hardware emergency stop active',
+									'Ndalimi emergjent i pajisjes aktiv'
+								)}
+
+							{:else if softwareEstop}
+								{t(
+									'Software Not-Aus aktiv',
+									'Software emergency stop active',
+									'Ndalimi emergjent i softuerit aktiv'
+								)}
+
+							{:else if !estopStatusKnown}
+								{t(
+									'Softwarestatus nicht verfügbar',
+									'Software status unavailable',
+									'Statusi i softuerit nuk disponohet'
+								)}
+
+							{:else}
+								{t(
+									'Teststeuerung sperren',
+									'Lock test controls',
+									'Blloko kontrollin testues'
+								)}
+							{/if}
+
 						</p>
 
 					</div>
@@ -1529,13 +1781,108 @@
 
 			</div>
 
+			<!-- NOT-AUS STATUS UND RÜCKMELDUNG -->
+
+			{#if emergencyActive || !estopStatusKnown || estopMessage}
+
+				<div
+					role="status"
+					class={`mt-4 flex items-start gap-3 rounded-lg border px-4 py-3 ${
+						emergencyActive || estopError || !estopStatusKnown
+							? 'border-danger/30 bg-danger-light text-danger'
+							: 'border-border bg-accent-light text-primary'
+					}`}
+				>
+
+					{@render icon(
+						emergencyActive || !estopStatusKnown
+							? 'lock'
+							: estopError ? 'warning' : 'check',
+						'h-5 w-5 shrink-0'
+					)}
+
+					<div class="flex-1">
+
+						{#if emergencyActive}
+
+							<p class="text-[13px] font-semibold">
+								{t(
+									'Steuerung gesperrt',
+									'Controls locked',
+									'Kontrolli i bllokuar'
+								)}
+							</p>
+
+							<p class="mt-1 text-xs leading-5">
+								{t(
+									'Manuelle Aktorbefehle und Moduswechsel sind gesperrt. Es werden keine Hardwarebefehle ausgeführt.',
+									'Manual actuator commands and mode changes are blocked. No hardware commands are executed.',
+									'Komandat manuale dhe ndryshimet e modalitetit janë të bllokuara. Nuk ekzekutohen komanda në pajisje.'
+								)}
+							</p>
+
+						{:else if !estopStatusKnown}
+
+							<p class="text-[13px] font-semibold">
+								{t(
+									'Steuerungsstatus nicht verfügbar',
+									'Control status unavailable',
+									'Statusi i kontrollit nuk disponohet'
+								)}
+							</p>
+
+							<p class="mt-1 text-xs">
+								{t(
+									'Die Steuerung bleibt bis zur erfolgreichen Aktualisierung gesperrt.',
+									'Controls remain locked until a successful refresh.',
+									'Kontrolli mbetet i bllokuar deri në përditësimin e suksesshëm.'
+								)}
+							</p>
+
+						{/if}
+
+						{#if estopMessage}
+
+							<p class="text-xs leading-5 {emergencyActive || !estopStatusKnown ? 'mt-2' : ''}">
+								{estopMessage}
+							</p>
+
+						{/if}
+
+						<p class="mt-2 text-[11px] opacity-80">
+							{t(
+								'Testmodus · Keine physische Sicherheitsabschaltung.',
+								'Test mode · No physical safety shutdown.',
+								'Modaliteti testues · Pa ndërprerje fizike të sigurisë.'
+							)}
+						</p>
+
+					</div>
+
+					{#if estopMessage}
+
+						<button
+							type="button"
+							onclick={() => {
+								estopMessage = '';
+								estopError = false;
+							}}
+							aria-label={t('Schließen', 'Close', 'Mbyll')}
+						>
+							{@render icon('close', 'h-4 w-4')}
+						</button>
+
+					{/if}
+
+				</div>
+
+			{/if}
+
 		</section>
 
 		<!-- AKTOREN -->
 
 		<div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-
-			<!-- BELEUCHTUNG, LÜFTUNG, HEIZUNG -->
 
 			{#each actuators as actuator}
 
@@ -1571,7 +1918,20 @@
 						</span>
 
 						<span class="font-semibold tabular-nums">
-							{getPower(actuator)} %
+
+							{#if emergencyActive}
+
+								<span class="flex items-center gap-1 text-xs text-danger">
+									{@render icon('lock', 'h-4 w-4')}
+									{t('Gesperrt', 'Locked', 'Bllokuar')}
+								</span>
+
+							{:else}
+
+								{getPower(actuator)} %
+
+							{/if}
+
 						</span>
 
 					</div>
@@ -1593,9 +1953,11 @@
 									</span>
 
 									{#if detail.label}
+
 										<span class="text-secondary-text">
 											{detail.label}:
 										</span>
+
 									{/if}
 
 									<span class="font-medium tabular-nums">
@@ -1655,10 +2017,22 @@
 						type="button"
 						disabled={!manualAvailable}
 						onclick={() => startPump(pump)}
-						class="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-primary px-3 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-primary/45"
+						class={`mt-3 flex w-full items-center justify-center gap-2 rounded-md px-3 py-2.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed ${
+							emergencyActive
+								? 'bg-danger-light text-danger'
+								: 'bg-primary text-white hover:bg-primary-hover disabled:bg-primary/45'
+						}`}
 					>
-						{@render icon('play', 'h-4 w-4')}
-						{pump.button}
+
+						{@render icon(
+							emergencyActive ? 'lock' : 'play',
+							'h-4 w-4'
+						)}
+
+						{emergencyActive
+							? t('Gesperrt', 'Locked', 'Bllokuar')
+							: pump.button}
+
 					</button>
 
 					<div class="mt-auto pt-3">
@@ -1813,6 +2187,22 @@
 					</button>
 
 				</div>
+
+				{#if emergencyActive}
+
+					<div class="mt-3 flex items-center gap-2 rounded-md border border-danger/20 bg-danger-light px-3 py-2 text-[11px] text-danger">
+
+						{@render icon('info', 'h-4 w-4 shrink-0')}
+
+						{t(
+							'Zeitpläne können weiterhin bearbeitet werden. Es erfolgt keine Hardwareausführung.',
+							'Schedules can still be edited. No hardware execution takes place.',
+							'Oraret mund të ndryshohen. Nuk ka ekzekutim në pajisje.'
+						)}
+
+					</div>
+
+				{/if}
 
 				<!-- RÜCKMELDUNG FÜR ZEITPLÄNE -->
 
@@ -2100,8 +2490,6 @@
 													title={`${row.label}: ${schedule.start_time.slice(0, 5)} · ${formatDuration(schedule)}`}
 												></div>
 
-												<!-- ZEITPLAN ÜBER MITTERNACHT -->
-
 												{#if schedulePosition(schedule) + scheduleWidth(schedule) > 100}
 
 													<div
@@ -2339,8 +2727,6 @@
 
 										</div>
 
-										<!-- WARNUNG DIREKT BEIM BETROFFENEN ZEITPLAN -->
-
 										{#if activationErrorId === Number(schedule.id) && scheduleFeedback}
 
 											<div
@@ -2475,7 +2861,16 @@
 								</td>
 
 								<td class="px-2 py-3">
-									{commandLabel(command)}
+
+									<span class={
+										command.component === 'estop' &&
+										command.action === 'activate'
+											? 'font-medium text-danger'
+											: ''
+									}>
+										{commandLabel(command)}
+									</span>
+
 								</td>
 
 								<td class="px-2 py-3">
