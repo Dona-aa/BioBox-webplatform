@@ -370,6 +370,11 @@
 	let scheduleDuration = $state(12);
 	let schedulePower = $state(80);
 
+	let scheduleError = $state('');
+	let scheduleFeedback = $state('');
+	let scheduleFeedbackError = $state(false);
+	let activationErrorId = $state(null);
+
 	let scheduleRows = $derived([
 		{
 			id: 'light',
@@ -398,11 +403,157 @@
 		'24:00'
 	];
 
+	// ZEITPLANKONFLIKTE
+
+	function getIntervals(startTime, duration) {
+		const [hours, minutes, seconds = 0] =
+			startTime.split(':').map(Number);
+
+		const start = hours * 3600 + minutes * 60 + seconds;
+		const end = start + Number(duration);
+
+		if (end <= 86400) {
+			return [[start, end]];
+		}
+
+		return [
+			[start, 86400],
+			[0, end - 86400]
+		];
+	}
+
+	function findScheduleConflict(
+		component,
+		startTime,
+		duration,
+		excludeId = null
+	) {
+		if (
+			!startTime ||
+			!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(startTime) ||
+			!Number.isFinite(duration) ||
+			duration <= 0 ||
+			duration > 86400
+		) {
+			return null;
+		}
+
+		const newIntervals = getIntervals(startTime, duration);
+
+		return schedules.find(schedule => {
+			if (
+				schedule.component !== component ||
+				Number(schedule.is_active) !== 1 ||
+				Number(schedule.id) === excludeId
+			) {
+				return false;
+			}
+
+			const existingIntervals = getIntervals(
+				schedule.start_time,
+				schedule.duration_seconds
+			);
+
+			return newIntervals.some(([startA, endA]) =>
+				existingIntervals.some(([startB, endB]) =>
+					startA < endB && startB < endA
+				)
+			);
+		}) ?? null;
+	}
+
+	let scheduleSeconds = $derived(
+		scheduleComponent === 'light'
+			? Math.round(Number(scheduleDuration) * 3600)
+			: Number(scheduleDuration)
+	);
+
+	let liveConflict = $derived.by(() => {
+		if (!showScheduleForm) return null;
+
+		if (editingScheduleId !== null) {
+			const existing = schedules.find(
+				schedule => Number(schedule.id) === editingScheduleId
+			);
+
+			if (existing && Number(existing.is_active) !== 1) {
+				return null;
+			}
+		}
+
+		return findScheduleConflict(
+			scheduleComponent,
+			scheduleStart,
+			scheduleSeconds,
+			editingScheduleId
+		);
+	});
+
+	function formatScheduleEnd(schedule) {
+		const [hours, minutes, seconds = 0] =
+			schedule.start_time.split(':').map(Number);
+
+		const end = (
+			hours * 3600 +
+			minutes * 60 +
+			seconds +
+			Number(schedule.duration_seconds)
+		) % 86400;
+
+		return (
+			String(Math.floor(end / 3600)).padStart(2, '0') +
+			':' +
+			String(Math.floor(end % 3600 / 60)).padStart(2, '0') +
+			(end % 60
+				? ':' + String(end % 60).padStart(2, '0')
+				: '')
+		);
+	}
+
+	function conflictMessage(schedule) {
+		const name = componentName(schedule.component);
+		const start = schedule.start_time.slice(0, 5);
+		const end = formatScheduleEnd(schedule);
+
+		if (Number(schedule.duration_seconds) === 86400) {
+			return t(
+				`${name} ist bereits ganztägig eingeplant.`,
+				`${name} is already scheduled for the entire day.`,
+				`${name} është planifikuar për tërë ditën.`
+			);
+		}
+
+		return t(
+			`${name} ist bereits von ${start} bis ${end} Uhr eingeplant.`,
+			`${name} is already scheduled from ${start} to ${end}.`,
+			`${name} është planifikuar tashmë nga ${start} deri në ${end}.`
+		);
+	}
+
+	function clearScheduleError() {
+		scheduleError = '';
+	}
+
+	function showScheduleFeedback(message, error = false, id = null) {
+		scheduleFeedback = message;
+		scheduleFeedbackError = error;
+		activationErrorId = id;
+	}
+
+	function clearScheduleFeedback() {
+		scheduleFeedback = '';
+		scheduleFeedbackError = false;
+		activationErrorId = null;
+	}
+
 	function toggleSavedSchedules() {
 		showSavedSchedules = !showSavedSchedules;
 	}
 
 	function openScheduleForm() {
+		clearScheduleError();
+		clearScheduleFeedback();
+
 		editingScheduleId = null;
 		scheduleComponent = 'light';
 		scheduleStart = '06:00';
@@ -412,11 +563,16 @@
 	}
 
 	function closeScheduleForm() {
+		clearScheduleError();
+
 		showScheduleForm = false;
 		editingScheduleId = null;
 	}
 
 	function editSchedule(schedule) {
+		clearScheduleError();
+		clearScheduleFeedback();
+
 		editingScheduleId = Number(schedule.id);
 		scheduleComponent = schedule.component;
 		scheduleStart = schedule.start_time.slice(0, 5);
@@ -433,6 +589,8 @@
 	}
 
 	function changeScheduleComponent(event) {
+		clearScheduleError();
+
 		if (event.currentTarget.value === 'light') {
 			scheduleDuration = 12;
 		} else {
@@ -440,26 +598,22 @@
 		}
 	}
 
-	// Zeitplan erstellen oder bearbeiten
+	// ZEITPLAN ERSTELLEN ODER BEARBEITEN
 
 	async function saveSchedule(event) {
 		event.preventDefault();
 
-		if (!testMode || savingSchedule) return;
+		if (!testMode || savingSchedule || liveConflict) return;
 
 		savingSchedule = true;
+		clearScheduleError();
+		clearScheduleFeedback();
 
-		let duration = scheduleDuration;
+		const duration = scheduleSeconds;
 
-		if (scheduleComponent === 'light') {
-			duration = Math.round(scheduleDuration * 3600);
-		}
-
-		let method = 'POST';
-
-		if (editingScheduleId !== null) {
-			method = 'PATCH';
-		}
+		const method = editingScheduleId !== null
+			? 'PATCH'
+			: 'POST';
 
 		try {
 			const response = await fetch('/api/v1/control-schedules', {
@@ -480,6 +634,18 @@
 
 			const result = await response.json();
 
+			if (result.code === 'SCHEDULE_CONFLICT') {
+				await invalidateAll();
+
+				scheduleError = t(
+					'Dieser Zeitraum überschneidet sich mit einem aktiven Zeitplan.',
+					'This period overlaps with an active schedule.',
+					'Kjo periudhë mbivendoset me një orar aktiv.'
+				);
+
+				return;
+			}
+
 			if (!response.ok || result.test_only !== true) {
 				throw new Error(result.error ?? 'Speichern fehlgeschlagen');
 			}
@@ -488,18 +654,18 @@
 
 			closeScheduleForm();
 
-			commandError = false;
-			commandMessage = t(
-				'Zeitplan wurde gespeichert.',
-				'Schedule saved.',
-				'Orari u ruajt.'
+			showScheduleFeedback(
+				t(
+					'Zeitplan wurde gespeichert.',
+					'Schedule saved.',
+					'Orari u ruajt.'
+				)
 			);
 
 		} catch (error) {
 			console.error(error);
 
-			commandError = true;
-			commandMessage = t(
+			scheduleError = t(
 				'Zeitplan konnte nicht gespeichert werden.',
 				'Schedule could not be saved.',
 				'Orari nuk mund të ruhej.'
@@ -510,14 +676,35 @@
 		}
 	}
 
-	// Zeitplan aktivieren oder deaktivieren
+	// ZEITPLAN AKTIVIEREN ODER DEAKTIVIEREN
 
 	async function toggleSchedule(schedule) {
 		if (!testMode || savingSchedule) return;
 
-		savingSchedule = true;
+		clearScheduleFeedback();
 
 		const active = Number(schedule.is_active) !== 1;
+
+		if (active) {
+			const conflict = findScheduleConflict(
+				schedule.component,
+				schedule.start_time,
+				Number(schedule.duration_seconds),
+				Number(schedule.id)
+			);
+
+			if (conflict) {
+				showScheduleFeedback(
+					conflictMessage(conflict),
+					true,
+					Number(schedule.id)
+				);
+
+				return;
+			}
+		}
+
+		savingSchedule = true;
 
 		try {
 			const response = await fetch('/api/v1/control-schedules', {
@@ -534,36 +721,59 @@
 
 			const result = await response.json();
 
+			if (result.code === 'SCHEDULE_CONFLICT') {
+				await invalidateAll();
+
+				const conflict = schedules.find(
+					item => Number(item.id) === Number(result.conflict_id)
+				);
+
+				showScheduleFeedback(
+					conflict
+						? conflictMessage(conflict)
+						: t(
+							'Aktivierung nicht möglich: Zeitplankonflikt.',
+							'Activation failed: schedule conflict.',
+							'Aktivizimi dështoi: konflikt i orarit.'
+						),
+					true,
+					Number(schedule.id)
+				);
+
+				return;
+			}
+
 			if (!response.ok || result.test_only !== true) {
 				throw new Error(result.error);
 			}
 
 			await invalidateAll();
 
-			commandError = false;
-
-			if (active) {
-				commandMessage = t(
-					'Zeitplan wurde aktiviert.',
-					'Schedule activated.',
-					'Orari u aktivizua.'
-				);
-			} else {
-				commandMessage = t(
-					'Zeitplan wurde deaktiviert.',
-					'Schedule deactivated.',
-					'Orari u çaktivizua.'
-				);
-			}
+			showScheduleFeedback(
+				active
+					? t(
+						'Zeitplan wurde aktiviert.',
+						'Schedule activated.',
+						'Orari u aktivizua.'
+					)
+					: t(
+						'Zeitplan wurde deaktiviert.',
+						'Schedule deactivated.',
+						'Orari u çaktivizua.'
+					)
+			);
 
 		} catch (error) {
 			console.error(error);
 
-			commandError = true;
-			commandMessage = t(
-				'Status konnte nicht geändert werden.',
-				'Status could not be changed.',
-				'Statusi nuk mund të ndryshohej.'
+			showScheduleFeedback(
+				t(
+					'Status konnte nicht geändert werden.',
+					'Status could not be changed.',
+					'Statusi nuk mund të ndryshohej.'
+				),
+				true,
+				Number(schedule.id)
 			);
 
 		} finally {
@@ -571,7 +781,7 @@
 		}
 	}
 
-	// Zeitplan löschen
+	// ZEITPLAN LÖSCHEN
 
 	async function deleteSchedule(schedule) {
 		if (!testMode || savingSchedule) return;
@@ -586,6 +796,7 @@
 
 		if (!confirmed) return;
 
+		clearScheduleFeedback();
 		savingSchedule = true;
 
 		try {
@@ -611,21 +822,25 @@
 				closeScheduleForm();
 			}
 
-			commandError = false;
-			commandMessage = t(
-				'Zeitplan wurde gelöscht.',
-				'Schedule deleted.',
-				'Orari u fshi.'
+			showScheduleFeedback(
+				t(
+					'Zeitplan wurde gelöscht.',
+					'Schedule deleted.',
+					'Orari u fshi.'
+				)
 			);
 
 		} catch (error) {
 			console.error(error);
 
-			commandError = true;
-			commandMessage = t(
-				'Zeitplan konnte nicht gelöscht werden.',
-				'Schedule could not be deleted.',
-				'Orari nuk mund të fshihej.'
+			showScheduleFeedback(
+				t(
+					'Zeitplan konnte nicht gelöscht werden.',
+					'Schedule could not be deleted.',
+					'Orari nuk mund të fshihej.'
+				),
+				true,
+				Number(schedule.id)
 			);
 
 		} finally {
@@ -633,7 +848,7 @@
 		}
 	}
 
-	// Namen der Komponenten
+	// NAMEN DER KOMPONENTEN
 
 	function componentName(component) {
 		switch (component) {
@@ -660,13 +875,17 @@
 		}
 	}
 
-	// Position auf der Zeitleiste
+	// POSITION AUF DER ZEITLEISTE
 
 	function schedulePosition(schedule) {
 		const parts = schedule.start_time.split(':');
-		const minutes = Number(parts[0]) * 60 + Number(parts[1]);
 
-		return minutes / 1440 * 100;
+		const seconds =
+			Number(parts[0]) * 3600 +
+			Number(parts[1]) * 60 +
+			Number(parts[2] ?? 0);
+
+		return seconds / 86400 * 100;
 	}
 
 	function scheduleWidth(schedule) {
@@ -683,7 +902,6 @@
 
 	// STEUERUNGSPROTOKOLL
 
-	// Datenbankaktionen verständlich anzeigen
 	function commandLabel(command) {
 		const name = componentName(command.component);
 
@@ -727,7 +945,6 @@
 		}
 	}
 
-	// Status des Befehls anzeigen
 	function commandStatus(command) {
 		switch (command.status) {
 			case 'executed':
@@ -852,7 +1069,6 @@
 				throw new Error(result.error ?? 'Testbefehl fehlgeschlagen');
 			}
 
-			// Gespeicherte Befehle erneut laden
 			await invalidateAll();
 
 			commandMessage = t(
@@ -873,6 +1089,7 @@
 			);
 
 			console.error(error);
+
 			return false;
 
 		} finally {
@@ -961,7 +1178,7 @@
 			<circle cx="10" cy="18" r="2" fill="currentColor"/>
 
 		{:else if name === 'gear'}
-			<path d="M10 2h4l.6 3 2 .9 2.6-1.5 2.8 2.8-1.5 2.6.9 2 2.6.6v4l-3 .6-.9 2 1.5 2.6-2.8 2.8-2.6-1.5-2 .9-.6 2.6h-4l-.6-3-2-.9-2.6 1.5-2.8-2.8 1.5-2.6-.9-2-2.6-.6v-4l3-.6.9-2-1.5-2.6L5.6 4.4l2.6 1.5 2-.9Z" transform="translate(1 0) scale(.84)"/>
+			<path d="M10 2h4l.6 3 2 .9 2.6-1.5 2.8 2.8-1.5 2.6.9 2 2.6.6v4l-3 .6-.9 2 1.5 2.6-2.8 2.8-2.6-1.5-2 .9-.6 3h-4l-.6-3-2-.9-2.6 1.5-2.8-2.8 1.5-2.6-.9-2-3-.6v-4l2.6-.6.9-2L5.6 4.4l2.6 1.5 2-.9Z" transform="translate(1 0) scale(.84)"/>
 			<circle cx="12" cy="12" r="3.2"/>
 
 		{:else if name === 'hand'}
@@ -1015,6 +1232,9 @@
 
 		{:else if name === 'chevron'}
 			<path d="m6 9 6 6 6-6"/>
+
+		{:else if name === 'close'}
+			<path d="m6 6 12 12M18 6 6 18"/>
 		{/if}
 	</svg>
 {/snippet}
@@ -1173,7 +1393,18 @@
 				}`}
 			>
 				{@render icon(commandError ? 'warning' : 'info')}
-				{commandMessage}
+
+				<span class="flex-1">
+					{commandMessage}
+				</span>
+
+				<button
+					type="button"
+					onclick={() => commandMessage = ''}
+					aria-label={t('Schließen', 'Close', 'Mbyll')}
+				>
+					{@render icon('close', 'h-4 w-4')}
+				</button>
 			</div>
 
 		{/if}
@@ -1583,6 +1814,40 @@
 
 				</div>
 
+				<!-- RÜCKMELDUNG FÜR ZEITPLÄNE -->
+
+				{#if scheduleFeedback && activationErrorId === null}
+
+					<div
+						role="status"
+						class={`mt-3 flex items-center gap-2 rounded-md border px-3 py-2.5 text-xs ${
+							scheduleFeedbackError
+								? 'border-danger/30 bg-danger-light text-danger'
+								: 'border-border bg-accent-light text-primary'
+						}`}
+					>
+
+						{@render icon(
+							scheduleFeedbackError ? 'warning' : 'check',
+							'h-4 w-4 shrink-0'
+						)}
+
+						<span class="flex-1">
+							{scheduleFeedback}
+						</span>
+
+						<button
+							type="button"
+							onclick={clearScheduleFeedback}
+							aria-label={t('Schließen', 'Close', 'Mbyll')}
+						>
+							{@render icon('close', 'h-4 w-4')}
+						</button>
+
+					</div>
+
+				{/if}
+
 				<!-- ZEITPLAN FORMULAR -->
 
 				{#if showScheduleForm}
@@ -1630,9 +1895,15 @@
 								<input
 									type="time"
 									bind:value={scheduleStart}
+									oninput={clearScheduleError}
 									disabled={savingSchedule}
 									required
-									class="rounded-md border border-border bg-surface px-3 py-2 text-sm"
+									aria-invalid={Boolean(liveConflict)}
+									class={`rounded-md border bg-surface px-3 py-2 text-sm ${
+										liveConflict
+											? 'border-danger'
+											: 'border-border'
+									}`}
 								/>
 
 							</label>
@@ -1645,12 +1916,18 @@
 								<input
 									type="number"
 									bind:value={scheduleDuration}
+									oninput={clearScheduleError}
 									min={scheduleComponent === 'light' ? 0.5 : 1}
 									max={scheduleComponent === 'light' ? 24 : 60}
 									step={scheduleComponent === 'light' ? 0.5 : 1}
 									disabled={savingSchedule}
 									required
-									class="rounded-md border border-border bg-surface px-3 py-2 text-sm"
+									aria-invalid={Boolean(liveConflict)}
+									class={`rounded-md border bg-surface px-3 py-2 text-sm ${
+										liveConflict
+											? 'border-danger'
+											: 'border-border'
+									}`}
 								/>
 
 							</label>
@@ -1664,6 +1941,7 @@
 									<input
 										type="number"
 										bind:value={schedulePower}
+										oninput={clearScheduleError}
 										min="1"
 										max="100"
 										step="1"
@@ -1677,6 +1955,55 @@
 							{/if}
 
 						</div>
+
+						<!-- LIVE-KONFLIKTWARNUNG -->
+
+						{#if liveConflict || scheduleError}
+
+							<div
+								role="alert"
+								class="mt-4 flex items-start gap-3 rounded-md border border-danger/30 bg-danger-light px-3 py-3 text-danger"
+							>
+
+								<span class="mt-0.5 shrink-0">
+									{@render icon('warning', 'h-5 w-5')}
+								</span>
+
+								<div class="flex-1">
+
+									<p class="text-[12px] font-semibold">
+										{liveConflict
+											? t(
+												'Zeitplankonflikt',
+												'Schedule conflict',
+												'Konflikt i orarit'
+											)
+											: t('Fehler', 'Error', 'Gabim')}
+									</p>
+
+									<p class="mt-1 text-[12px] leading-5">
+										{liveConflict
+											? conflictMessage(liveConflict)
+											: scheduleError}
+									</p>
+
+									{#if liveConflict}
+
+										<p class="mt-1 text-[11px]">
+											{t(
+												'Bitte wähle eine andere Startzeit oder Laufzeit.',
+												'Please select a different start time or duration.',
+												'Ju lutem zgjidhni një kohë fillimi ose kohëzgjatje tjetër.'
+											)}
+										</p>
+
+									{/if}
+
+								</div>
+
+							</div>
+
+						{/if}
 
 						<p class="mt-3 text-[11px] text-secondary-text">
 							{t(
@@ -1699,8 +2026,8 @@
 
 							<button
 								type="submit"
-								disabled={savingSchedule}
-								class="rounded-md bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+								disabled={savingSchedule || Boolean(liveConflict)}
+								class="rounded-md bg-primary px-4 py-2 text-xs font-medium text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								{savingSchedule
 									? t('Speichern...', 'Saving...', 'Duke ruajtur...')
@@ -1761,9 +2088,11 @@
 
 												<div
 													class={`absolute top-2 h-[17px] rounded-sm ${
-														schedule.component === 'light'
-															? 'bg-primary/40'
-															: 'bg-primary'
+														liveConflict && Number(liveConflict.id) === Number(schedule.id)
+															? 'bg-danger/50'
+															: schedule.component === 'light'
+																? 'bg-primary/40'
+																: 'bg-primary'
 													}`}
 													style:left={`${schedulePosition(schedule)}%`}
 													style:width={`${scheduleWidth(schedule)}%`}
@@ -1771,15 +2100,17 @@
 													title={`${row.label}: ${schedule.start_time.slice(0, 5)} · ${formatDuration(schedule)}`}
 												></div>
 
-												<!-- Zeitplan über Mitternacht -->
+												<!-- ZEITPLAN ÜBER MITTERNACHT -->
 
 												{#if schedulePosition(schedule) + scheduleWidth(schedule) > 100}
 
 													<div
 														class={`absolute left-0 top-2 h-[17px] rounded-sm ${
-															schedule.component === 'light'
-																? 'bg-primary/40'
-																: 'bg-primary'
+															liveConflict && Number(liveConflict.id) === Number(schedule.id)
+																? 'bg-danger/50'
+																: schedule.component === 'light'
+																	? 'bg-primary/40'
+																	: 'bg-primary'
 														}`}
 														style:width={`${schedulePosition(schedule) + scheduleWidth(schedule) - 100}%`}
 														title={`${row.label}: ${schedule.start_time.slice(0, 5)} · ${formatDuration(schedule)}`}
@@ -1847,6 +2178,22 @@
 
 					</div>
 
+					{#if liveConflict}
+
+						<div class="flex items-center gap-2 text-danger">
+
+							<span class="h-3.5 w-7 rounded-sm bg-danger/50"></span>
+
+							{t(
+								'Zeitplankonflikt',
+								'Schedule conflict',
+								'Konflikt i orarit'
+							)}
+
+						</div>
+
+					{/if}
+
 				</div>
 
 				<!-- GESPEICHERTE ZEITPLÄNE -->
@@ -1895,98 +2242,141 @@
 
 						{#if showSavedSchedules}
 
-							<div class="mt-2 max-h-[220px] divide-y divide-border overflow-y-auto px-2">
+							<div class="mt-2 max-h-[280px] divide-y divide-border overflow-y-auto px-2">
 
 								{#each schedules as schedule (schedule.id)}
 
-									<div class="flex flex-wrap items-center justify-between gap-3 py-3">
+									<div class="py-3">
 
-										<div class="min-w-0 flex-1">
+										<div class="flex flex-wrap items-center justify-between gap-3">
+
+											<div class="min-w-0 flex-1">
+
+												<div class="flex items-center gap-2">
+
+													<span
+														class={`h-2 w-2 shrink-0 rounded-full ${
+															Number(schedule.is_active) === 1
+																? 'bg-success'
+																: 'bg-inactive'
+														}`}
+													></span>
+
+													<span class="text-[13px] font-medium">
+														{componentName(schedule.component)}
+													</span>
+
+												</div>
+
+												<div class="mt-1 flex flex-wrap items-center gap-2 pl-4 text-[11px] text-secondary-text">
+
+													<span class="tabular-nums">
+														{schedule.start_time.slice(0, 5)}
+													</span>
+
+													<span>·</span>
+
+													<span>
+														{formatDuration(schedule)}
+													</span>
+
+													{#if schedule.component === 'light'}
+
+														<span>·</span>
+
+														<span>
+															{schedule.power_pct} %
+														</span>
+
+													{/if}
+
+													{#if Number(schedule.is_active) !== 1}
+
+														<span>·</span>
+
+														<span>
+															{t('Inaktiv', 'Inactive', 'Joaktiv')}
+														</span>
+
+													{/if}
+
+												</div>
+
+											</div>
 
 											<div class="flex items-center gap-2">
 
-												<span
-													class={`h-2 w-2 shrink-0 rounded-full ${
-														Number(schedule.is_active) === 1
-															? 'bg-success'
-															: 'bg-inactive'
-													}`}
-												></span>
+												{@render toggle(
+													Number(schedule.is_active) === 1,
+													!testMode || savingSchedule || showScheduleForm,
+													() => toggleSchedule(schedule),
+													`${componentName(schedule.component)}: ${t('Aktivieren oder deaktivieren', 'Enable or disable', 'Aktivizo ose çaktivizo')}`
+												)}
 
-												<span class="text-[13px] font-medium">
-													{componentName(schedule.component)}
-												</span>
+												<button
+													type="button"
+													onclick={() => editSchedule(schedule)}
+													disabled={!testMode || savingSchedule || showScheduleForm}
+													aria-label={t('Zeitplan bearbeiten', 'Edit schedule', 'Ndrysho orarin')}
+													title={t('Bearbeiten', 'Edit', 'Ndrysho')}
+													class="flex h-8 w-8 items-center justify-center rounded-md border border-border text-secondary-text hover:bg-surface-muted hover:text-primary disabled:opacity-40"
+												>
+													{@render icon('edit', 'h-4 w-4')}
+												</button>
 
-											</div>
-
-											<div class="mt-1 flex flex-wrap items-center gap-2 pl-4 text-[11px] text-secondary-text">
-
-												<span class="tabular-nums">
-													{schedule.start_time.slice(0, 5)}
-												</span>
-
-												<span>·</span>
-
-												<span>
-													{formatDuration(schedule)}
-												</span>
-
-												{#if schedule.component === 'light'}
-
-													<span>·</span>
-
-													<span>
-														{schedule.power_pct} %
-													</span>
-
-												{/if}
-
-												{#if Number(schedule.is_active) !== 1}
-
-													<span>·</span>
-
-													<span>
-														{t('Inaktiv', 'Inactive', 'Joaktiv')}
-													</span>
-
-												{/if}
+												<button
+													type="button"
+													onclick={() => deleteSchedule(schedule)}
+													disabled={!testMode || savingSchedule || showScheduleForm}
+													aria-label={t('Zeitplan löschen', 'Delete schedule', 'Fshi orarin')}
+													title={t('Löschen', 'Delete', 'Fshi')}
+													class="flex h-8 w-8 items-center justify-center rounded-md border border-border text-secondary-text hover:border-danger/30 hover:bg-danger-light hover:text-danger disabled:opacity-40"
+												>
+													{@render icon('trash', 'h-4 w-4')}
+												</button>
 
 											</div>
 
 										</div>
 
-										<div class="flex items-center gap-2">
+										<!-- WARNUNG DIREKT BEIM BETROFFENEN ZEITPLAN -->
 
-											{@render toggle(
-												Number(schedule.is_active) === 1,
-												!testMode || savingSchedule || showScheduleForm,
-												() => toggleSchedule(schedule),
-												`${componentName(schedule.component)}: ${t('Aktivieren oder deaktivieren', 'Enable or disable', 'Aktivizo ose çaktivizo')}`
-											)}
+										{#if activationErrorId === Number(schedule.id) && scheduleFeedback}
 
-											<button
-												type="button"
-												onclick={() => editSchedule(schedule)}
-												disabled={!testMode || savingSchedule || showScheduleForm}
-												aria-label={t('Zeitplan bearbeiten', 'Edit schedule', 'Ndrysho orarin')}
-												title={t('Bearbeiten', 'Edit', 'Ndrysho')}
-												class="flex h-8 w-8 items-center justify-center rounded-md border border-border text-secondary-text hover:bg-surface-muted hover:text-primary disabled:opacity-40"
+											<div
+												role="alert"
+												class="mt-3 flex items-start gap-2 rounded-md border border-danger/30 bg-danger-light p-3 text-danger"
 											>
-												{@render icon('edit', 'h-4 w-4')}
-											</button>
 
-											<button
-												type="button"
-												onclick={() => deleteSchedule(schedule)}
-												disabled={!testMode || savingSchedule || showScheduleForm}
-												aria-label={t('Zeitplan löschen', 'Delete schedule', 'Fshi orarin')}
-												title={t('Löschen', 'Delete', 'Fshi')}
-												class="flex h-8 w-8 items-center justify-center rounded-md border border-border text-secondary-text hover:border-danger/30 hover:bg-danger-light hover:text-danger disabled:opacity-40"
-											>
-												{@render icon('trash', 'h-4 w-4')}
-											</button>
+												{@render icon('warning', 'h-4 w-4 shrink-0')}
 
-										</div>
+												<div class="flex-1">
+
+													<p class="text-[11px] font-semibold">
+														{t(
+															'Änderung nicht möglich',
+															'Change not possible',
+															'Ndryshimi nuk është i mundur'
+														)}
+													</p>
+
+													<p class="mt-1 text-[11px] leading-4">
+														{scheduleFeedback}
+													</p>
+
+												</div>
+
+												<button
+													type="button"
+													onclick={clearScheduleFeedback}
+													aria-label={t('Schließen', 'Close', 'Mbyll')}
+												>
+													{@render icon('close', 'h-4 w-4')}
+												</button>
+
+											</div>
+
+										{/if}
 
 									</div>
 
