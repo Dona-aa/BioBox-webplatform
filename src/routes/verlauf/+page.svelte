@@ -1242,204 +1242,7 @@
 
 	<AppHeader active="verlauf" />
 
-	<main class="mx-auto max-w-[1600px] pb-6 pt-5">
-
-		<!-- Seitenkopf -->
-
-		<div class="mb-5 flex flex-wrap items-center justify-between gap-4">
-
-			<div>
-				<h1 class="text-[28px] font-semibold leading-tight tracking-[-0.04em]">
-					{m.header_history()}
-				</h1>
-
-				<p class="mt-1 text-[13px] text-secondary-text">
-					{translate(
-						'Historische Messwerte analysieren und Entwicklungen erkennen.',
-						'Analyse historical measurements and identify trends.',
-						'Analizo matjet historike dhe identifiko ndryshimet.'
-					)}
-				</p>
-			</div>
-
-			<!-- Ansichtswechsel -->
-
-			<div class="flex rounded-md border border-border bg-surface p-1">
-
-				<button
-					type="button"
-					onclick={showOverview}
-					disabled={loading}
-					aria-pressed={viewMode === 'overview'}
-					class={`flex items-center gap-2 rounded px-4 py-2.5 text-[13px] font-medium transition-colors ${
-						viewMode === 'overview'
-							? 'bg-primary text-white'
-							: 'text-secondary-text hover:bg-surface-muted'
-					}`}
-				>
-					{@render sensorIcon('line', 'h-4 w-4')}
-
-					{translate(
-						'Gesamtverlauf',
-						'Overview',
-						'Pasqyra e përgjithshme'
-					)}
-				</button>
-
-				<!-- Kalender -->
-
-				<div
-					class="relative"
-					role="presentation"
-					onmouseenter={openCalendar}
-					onmouseleave={() => calendarOpen = false}
-				>
-
-					<button
-						type="button"
-						onclick={openCalendar}
-						disabled={loading}
-						aria-expanded={calendarOpen}
-						class={`flex items-center gap-2 rounded px-4 py-2.5 text-[13px] font-medium transition-colors ${
-							viewMode === 'day'
-								? 'bg-primary text-white'
-								: 'text-secondary-text hover:bg-surface-muted'
-						}`}
-					>
-
-						{@render sensorIcon('calendar', 'h-4 w-4')}
-
-						{translate(
-							'Tagesansicht',
-							'Daily view',
-							'Pamja ditore'
-						)}
-
-						{@render sensorIcon(
-							'down',
-							`h-3.5 w-3.5 transition-transform ${
-								calendarOpen ? 'rotate-180' : ''
-							}`
-						)}
-
-					</button>
-
-					{#if calendarOpen}
-
-						<div class="absolute right-0 top-full z-40 w-[300px] pt-2">
-
-							<div class="rounded-lg border border-border bg-surface p-4 shadow-lg">
-
-								<div class="mb-4 flex items-center justify-between">
-
-									<button
-										type="button"
-										onclick={() => moveMonth(-1)}
-										aria-label={translate(
-											'Vorheriger Monat',
-											'Previous month',
-											'Muaji i mëparshëm'
-										)}
-										class="flex h-8 w-8 items-center justify-center rounded-md text-primary hover:bg-accent-light"
-									>
-										{@render sensorIcon('left', 'h-4 w-4')}
-									</button>
-
-									<span class="text-sm font-semibold capitalize">
-
-										{calendarMonth.toLocaleDateString(
-											locale(),
-											{
-												month: 'long',
-												year: 'numeric'
-											}
-										)}
-
-									</span>
-
-									<button
-										type="button"
-										onclick={() => moveMonth(1)}
-										aria-label={translate(
-											'Nächster Monat',
-											'Next month',
-											'Muaji tjetër'
-										)}
-										class="flex h-8 w-8 items-center justify-center rounded-md text-primary hover:bg-accent-light"
-									>
-										{@render sensorIcon('right', 'h-4 w-4')}
-									</button>
-
-								</div>
-
-								<div class="mb-2 grid grid-cols-7 text-center">
-
-									{#each weekdays as weekday}
-										<span class="py-1 text-xs font-medium text-secondary-text">
-											{weekday}
-										</span>
-									{/each}
-
-								</div>
-
-								<div class="grid grid-cols-7 gap-1">
-
-									{#each calendarDays as day}
-
-										{#if day}
-
-											<button
-												type="button"
-												onclick={() => selectDay(day.date)}
-												disabled={day.date > today || loading}
-												aria-label={formatDate(`${day.date}T12:00:00`)}
-												aria-pressed={viewMode === 'day' && selectedDay === day.date}
-												class={`flex h-9 items-center justify-center rounded-md text-[13px] tabular-nums transition-colors ${
-													viewMode === 'day' && selectedDay === day.date
-														? 'bg-primary font-semibold text-white'
-														: day.date === today
-															? 'border border-primary font-semibold text-primary hover:bg-accent-light'
-															: 'hover:bg-accent-light'
-												} disabled:cursor-not-allowed disabled:opacity-25`}
-											>
-
-												{day.number}
-
-											</button>
-
-										{:else}
-
-											<span></span>
-
-										{/if}
-
-									{/each}
-
-								</div>
-
-								<div class="mt-3 border-t border-border pt-3 text-center">
-
-									<button
-										type="button"
-										onclick={() => selectDay(today)}
-										class="text-[13px] font-medium text-primary hover:underline"
-									>
-										{translate('Heute', 'Today', 'Sot')}
-									</button>
-
-								</div>
-
-							</div>
-
-						</div>
-
-					{/if}
-
-				</div>
-
-			</div>
-
-		</div>
+	<main class="mx-auto max-w-[1600px] pb-6 pt-3">
 
 		{#if data.error || filterError}
 
@@ -1891,6 +1694,184 @@
 						<!-- Diagrammtyp und Export -->
 
 						<div class="flex flex-wrap items-center gap-3">
+
+							<!-- Ansichtswechsel -->
+
+							<div class="flex rounded-md border border-border bg-surface p-1">
+
+								<button
+									type="button"
+									onclick={showOverview}
+									disabled={loading}
+									aria-pressed={viewMode === 'overview'}
+									class={`flex items-center gap-2 rounded px-4 py-2.5 text-[13px] font-medium transition-colors ${
+										viewMode === 'overview'
+											? 'bg-primary text-white'
+											: 'text-secondary-text hover:bg-surface-muted'
+									}`}
+								>
+									{@render sensorIcon('line', 'h-4 w-4')}
+
+									{translate(
+										'Gesamtverlauf',
+										'Overview',
+										'Pasqyra e përgjithshme'
+									)}
+								</button>
+
+								<!-- Kalender -->
+
+								<div
+									class="relative"
+									role="presentation"
+									onmouseenter={openCalendar}
+									onmouseleave={() => calendarOpen = false}
+								>
+
+									<button
+										type="button"
+										onclick={openCalendar}
+										disabled={loading}
+										aria-expanded={calendarOpen}
+										class={`flex items-center gap-2 rounded px-4 py-2.5 text-[13px] font-medium transition-colors ${
+											viewMode === 'day'
+												? 'bg-primary text-white'
+												: 'text-secondary-text hover:bg-surface-muted'
+										}`}
+									>
+
+										{@render sensorIcon('calendar', 'h-4 w-4')}
+
+										{translate(
+											'Tagesansicht',
+											'Daily view',
+											'Pamja ditore'
+										)}
+
+										{@render sensorIcon(
+											'down',
+											`h-3.5 w-3.5 transition-transform ${
+												calendarOpen ? 'rotate-180' : ''
+											}`
+										)}
+
+									</button>
+
+									{#if calendarOpen}
+
+										<div class="absolute right-0 top-full z-40 w-[300px] pt-2">
+
+											<div class="rounded-lg border border-border bg-surface p-4 shadow-lg">
+
+												<div class="mb-4 flex items-center justify-between">
+
+													<button
+														type="button"
+														onclick={() => moveMonth(-1)}
+														aria-label={translate(
+															'Vorheriger Monat',
+															'Previous month',
+															'Muaji i mëparshëm'
+														)}
+														class="flex h-8 w-8 items-center justify-center rounded-md text-primary hover:bg-accent-light"
+													>
+														{@render sensorIcon('left', 'h-4 w-4')}
+													</button>
+
+													<span class="text-sm font-semibold capitalize">
+
+														{calendarMonth.toLocaleDateString(
+															locale(),
+															{
+																month: 'long',
+																year: 'numeric'
+															}
+														)}
+
+													</span>
+
+													<button
+														type="button"
+														onclick={() => moveMonth(1)}
+														aria-label={translate(
+															'Nächster Monat',
+															'Next month',
+															'Muaji tjetër'
+														)}
+														class="flex h-8 w-8 items-center justify-center rounded-md text-primary hover:bg-accent-light"
+													>
+														{@render sensorIcon('right', 'h-4 w-4')}
+													</button>
+
+												</div>
+
+												<div class="mb-2 grid grid-cols-7 text-center">
+
+													{#each weekdays as weekday}
+														<span class="py-1 text-xs font-medium text-secondary-text">
+															{weekday}
+														</span>
+													{/each}
+
+												</div>
+
+												<div class="grid grid-cols-7 gap-1">
+
+													{#each calendarDays as day}
+
+														{#if day}
+
+															<button
+																type="button"
+																onclick={() => selectDay(day.date)}
+																disabled={day.date > today || loading}
+																aria-label={formatDate(`${day.date}T12:00:00`)}
+																aria-pressed={viewMode === 'day' && selectedDay === day.date}
+																class={`flex h-9 items-center justify-center rounded-md text-[13px] tabular-nums transition-colors ${
+																	viewMode === 'day' && selectedDay === day.date
+																		? 'bg-primary font-semibold text-white'
+																		: day.date === today
+																			? 'border border-primary font-semibold text-primary hover:bg-accent-light'
+																			: 'hover:bg-accent-light'
+																} disabled:cursor-not-allowed disabled:opacity-25`}
+															>
+
+																{day.number}
+
+															</button>
+
+														{:else}
+
+															<span></span>
+
+														{/if}
+
+													{/each}
+
+												</div>
+
+												<div class="mt-3 border-t border-border pt-3 text-center">
+
+													<button
+														type="button"
+														onclick={() => selectDay(today)}
+														class="text-[13px] font-medium text-primary hover:underline"
+													>
+														{translate('Heute', 'Today', 'Sot')}
+													</button>
+
+												</div>
+
+											</div>
+
+										</div>
+
+									{/if}
+
+								</div>
+
+							</div>
+
 
 							<div class="flex rounded-md border border-border p-0.5">
 
