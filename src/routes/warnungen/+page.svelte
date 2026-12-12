@@ -616,112 +616,6 @@
 
 	<main class="mx-auto max-w-[1600px] pb-10 pt-5">
 
-		<!-- SEITENKOPF -->
-
-		<header class="mb-5 flex flex-wrap items-center justify-between gap-4">
-
-			<div>
-
-				<h1 class="text-[28px] font-semibold leading-tight tracking-[-0.04em]">
-					{t('Warnungen', 'Alerts', 'Paralajmërimet')}
-				</h1>
-
-				<p class="mt-1 text-[13px] text-secondary-text">
-					{t(
-						'Überwache Systemmeldungen, Grenzwertüberschreitungen und den Zustand deiner BioBox.',
-						'Monitor system notifications, threshold violations and the condition of your BioBox.',
-						'Monitoro njoftimet e sistemit, tejkalimin e kufijve dhe gjendjen e BioBox.'
-					)}
-				</p>
-
-			</div>
-
-			<div class="flex flex-wrap items-center gap-4">
-
-				<span class="rounded-md border border-border bg-surface px-2.5 py-1.5 text-[11px] font-medium text-secondary-text">
-					{t('Testmodus', 'Test mode', 'Modaliteti testues')}
-				</span>
-
-				<div class="flex items-center gap-2 text-[12px]">
-
-					<span class="text-secondary-text">
-						{t('Letzte Prüfung', 'Last check', 'Kontrolli i fundit')}:
-					</span>
-
-					<span class="font-semibold tabular-nums">
-						{formatDate(lastRefresh)}
-					</span>
-
-				</div>
-
-				<div class="flex items-center gap-3 rounded-lg border border-border bg-surface px-4 py-2.5">
-
-					<div class="flex items-center gap-2">
-
-						<span class={`h-2.5 w-2.5 rounded-full ${
-							generationError
-								? 'bg-danger'
-								: 'bg-success'
-						}`}></span>
-
-						<span class={`text-[13px] font-semibold ${
-							generationError
-								? 'text-danger'
-								: 'text-secondary-text'
-						}`}>
-
-							{generationError
-								? t('Prüffehler', 'Check failed', 'Gabim kontrolli')
-								: t('Überwachung aktiv', 'Monitoring active', 'Monitorimi aktiv')}
-
-						</span>
-
-					</div>
-
-					<div class="h-5 w-px bg-border"></div>
-
-					<button
-						type="button"
-						onclick={refresh}
-						disabled={updating || acknowledgingId !== null}
-						class="flex items-center gap-2 text-[13px] text-secondary-text hover:text-primary disabled:cursor-not-allowed"
-					>
-
-						{@render icon(
-							'refresh',
-							`h-[17px] w-[17px] ${updating ? 'animate-spin' : ''}`
-						)}
-
-						{#if updating}
-
-							{t('Aktualisierung...', 'Refreshing...', 'Duke përditësuar...')}
-
-						{:else if generationError}
-
-							{t('Aktualisierung fehlgeschlagen', 'Refresh failed', 'Përditësimi dështoi')}
-
-						{:else if refreshAge === null}
-
-							–
-
-						{:else}
-
-							{t(
-								`Aktualisiert vor ${refreshAge} s`,
-								`Updated ${refreshAge} s ago`,
-								`Përditësuar para ${refreshAge} s`
-							)}
-
-						{/if}
-
-					</button>
-
-				</div>
-
-			</div>
-
-		</header>
-
 		<!-- FEHLER BEI WARNUNGSERKENNUNG -->
 
 		{#if generationError}
@@ -880,6 +774,90 @@
 
 				</div>
 
+				<div class="flex flex-wrap items-center justify-end gap-3">
+
+					<span class="rounded-md border border-border bg-surface px-2.5 py-1.5 text-[11px] font-medium text-secondary-text">
+						{t('Testmodus', 'Test mode', 'Modaliteti testues')}
+					</span>
+
+					<div class="flex items-center gap-2 text-[12px]">
+
+						<span class="text-secondary-text">
+							{t('Letzte Prüfung', 'Last check', 'Kontrolli i fundit')}:
+						</span>
+
+						<span class="font-semibold tabular-nums">
+							{formatDate(lastRefresh)}
+						</span>
+
+					</div>
+
+					<div class="flex items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2">
+
+						<div class="flex items-center gap-2">
+
+							<span class={`h-2.5 w-2.5 rounded-full ${
+								generationError
+									? 'bg-danger'
+									: 'bg-success'
+							}`}></span>
+
+							<span class={`text-[13px] font-semibold ${
+								generationError
+									? 'text-danger'
+									: 'text-secondary-text'
+							}`}>
+
+								{generationError
+									? t('Prüffehler', 'Check failed', 'Gabim kontrolli')
+									: t('Überwachung aktiv', 'Monitoring active', 'Monitorimi aktiv')}
+
+							</span>
+
+						</div>
+
+						<div class="h-5 w-px bg-border"></div>
+
+						<button
+							type="button"
+							onclick={refresh}
+							disabled={updating || acknowledgingId !== null}
+							class="flex items-center gap-2 text-[13px] text-secondary-text hover:text-primary disabled:cursor-not-allowed"
+						>
+
+							{@render icon(
+								'refresh',
+								`h-[17px] w-[17px] ${updating ? 'animate-spin' : ''}`
+							)}
+
+							{#if updating}
+
+								{t('Aktualisierung...', 'Refreshing...', 'Duke përditësuar...')}
+
+							{:else if generationError}
+
+								{t('Aktualisierung fehlgeschlagen', 'Refresh failed', 'Përditësimi dështoi')}
+
+							{:else if refreshAge === null}
+
+								–
+
+							{:else}
+
+								{t(
+									`Aktualisiert vor ${refreshAge} s`,
+									`Updated ${refreshAge} s ago`,
+									`Përditësuar para ${refreshAge} s`
+								)}
+
+							{/if}
+
+						</button>
+
+					</div>
+
+				</div>
+
 				{#if unreadCount > 0}
 
 					<div class="flex items-center gap-2 rounded-md bg-[#F0E8DA] px-3 py-2 text-xs font-medium text-[#9A753D]">
@@ -959,57 +937,67 @@
 					{@render icon('filter', 'h-5 w-5')}
 				</span>
 
-				<select
-					bind:value={selectedSeverity}
-					aria-label={t('Priorität', 'Priority', 'Prioriteti')}
-					class="rounded-md border border-border bg-surface px-3 py-2 text-xs"
-				>
+				<div class="relative min-w-[175px] max-w-full">
+					<select
+						bind:value={selectedSeverity}
+						aria-label={t('Priorität', 'Priority', 'Prioriteti')}
+						class="w-full appearance-none rounded-md border border-border bg-surface py-2 pl-3 pr-9 text-xs" style="background-image: none;"
+					>
 
-					<option value="all">
-						{t('Alle Prioritäten', 'All priorities', 'Të gjitha prioritetet')}
-					</option>
+						<option value="all">
+							{t('Alle Prioritäten', 'All priorities', 'Të gjitha prioritetet')}
+						</option>
 
-					<option value="critical">
-						{t('Kritisch', 'Critical', 'Kritike')}
-					</option>
+						<option value="critical">
+							{t('Kritisch', 'Critical', 'Kritike')}
+						</option>
 
-					<option value="warning">
-						{t('Warnung', 'Warning', 'Paralajmërim')}
-					</option>
+						<option value="warning">
+							{t('Warnung', 'Warning', 'Paralajmërim')}
+						</option>
 
-					<option value="info">
-						{t('Information', 'Information', 'Informacion')}
-					</option>
+						<option value="info">
+							{t('Information', 'Information', 'Informacion')}
+						</option>
 
-				</select>
+					</select>
+					<span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-secondary-text">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+					</span>
+				</div>
 
-				<select
-					bind:value={selectedCategory}
-					aria-label={t('Kategorie', 'Category', 'Kategoria')}
-					class="rounded-md border border-border bg-surface px-3 py-2 text-xs"
-				>
+				<div class="relative min-w-[175px] max-w-full">
+					<select
+						bind:value={selectedCategory}
+						aria-label={t('Kategorie', 'Category', 'Kategoria')}
+						class="w-full appearance-none rounded-md border border-border bg-surface py-2 pl-3 pr-9 text-xs" style="background-image: none;"
+					>
 
-					<option value="all">
-						{t('Alle Kategorien', 'All categories', 'Të gjitha kategoritë')}
-					</option>
+						<option value="all">
+							{t('Alle Kategorien', 'All categories', 'Të gjitha kategoritë')}
+						</option>
 
-					<option value="climate">
-						{categoryLabel('climate')}
-					</option>
+						<option value="climate">
+							{categoryLabel('climate')}
+						</option>
 
-					<option value="plant">
-						{categoryLabel('plant')}
-					</option>
+						<option value="plant">
+							{categoryLabel('plant')}
+						</option>
 
-					<option value="system">
-						{categoryLabel('system')}
-					</option>
+						<option value="system">
+							{categoryLabel('system')}
+						</option>
 
-					<option value="safety">
-						{categoryLabel('safety')}
-					</option>
+						<option value="safety">
+							{categoryLabel('safety')}
+						</option>
 
-				</select>
+					</select>
+					<span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-secondary-text">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+					</span>
+				</div>
 
 				{#if filtersActive}
 
