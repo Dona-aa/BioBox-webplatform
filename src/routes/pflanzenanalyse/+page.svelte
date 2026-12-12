@@ -1070,37 +1070,8 @@
 
 	<main class="mx-auto max-w-[1600px] pb-10 pt-5">
 
-		<!-- HEADER -->
-
-		<header class="mb-5 flex flex-wrap items-center justify-between gap-4">
-
-			<div class="flex items-center gap-4">
-
-				<div class="text-[#46613D]">
-					{@render icon('leaf', 'h-10 w-10')}
-				</div>
-
-				<div>
-
-					<h1 class="text-[27px] font-semibold leading-tight tracking-tight">
-						{t('Pflanzenanalyse', 'Plant analysis', 'Analiza e bimës')}
-					</h1>
-
-					<p class="mt-1 text-[13px] text-[#606B61]">
-						{t(
-							'Analyse der Pflanzengesundheit, des Wachstums und der Pflanzenentwicklung',
-							'Analysis of plant health, growth and development',
-							'Analiza e shëndetit, rritjes dhe zhvillimit të bimës'
-						)}
-					</p>
-
-				</div>
-
-			</div>
-
-			<!-- AKTUALISIERUNG WIE AUF DEN ANDEREN SEITEN -->
-
-			<div class="flex flex-wrap items-center gap-4">
+		{#snippet analysisControls()}
+			<div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
 
 				<div class="flex items-center gap-2 text-xs">
 
@@ -1114,7 +1085,7 @@
 
 				</div>
 
-				<div class="flex items-center rounded-lg border border-[#D5DBD0] bg-[#FCFCF9] px-4 py-2.5">
+				<div class="flex flex-wrap items-center rounded-lg border border-[#D5DBD0] bg-[#FCFCF9] px-3 py-1.5">
 
 					<button
 						onclick={() => selectedId = null}
@@ -1170,8 +1141,7 @@
 				</div>
 
 			</div>
-
-		</header>
+		{/snippet}
 
 		{#if refreshError}
 
@@ -1250,6 +1220,14 @@
 				<!-- PFLANZENFOTO -->
 
 				<section class="flex min-w-0 flex-col rounded-xl border border-[#E0E4DB] bg-[#FCFCF9] p-2 shadow-sm">
+
+					<div class="mb-2 flex flex-wrap items-center justify-between gap-2 px-2 py-1">
+						<h2 class="flex items-center gap-2 text-sm font-semibold">
+							<span class="text-[#46613D]">{@render icon('camera')}</span>
+							{t('Pflanzenaufnahme', 'Plant image', 'Fotografia e bimës')}
+						</h2>
+						{@render analysisControls()}
+					</div>
 
 					<div class="relative flex min-h-[340px] flex-1 items-center justify-center overflow-hidden rounded-lg bg-[#E2E6DD]">
 
@@ -2141,6 +2119,8 @@
 
 		{:else}
 
+			<div class="mb-3 flex justify-end">{@render analysisControls()}</div>
+
 			<section class="rounded-xl border border-[#E0E4DB] bg-[#FCFCF9] py-24 text-center">
 
 				<h2 class="text-base font-semibold">
@@ -2281,7 +2261,7 @@
 								bind:value={growthMetric}
 								onchange={() => hoveredId = null}
 								aria-label={t('Messgröße', 'Measurement', 'Matja')}
-								class="rounded-lg border border-[#D5DBD0] bg-white px-4 py-2 text-xs"
+								class="rounded-lg border border-[#D5DBD0] bg-white pl-4 pr-9 py-2 text-xs"
 							>
 
 								{#each growthMetrics as metric}
@@ -2489,7 +2469,7 @@
 								}
 							}}
 							aria-label={t('Aufnahme auswählen', 'Select image', 'Zgjidh imazhin')}
-							class="max-w-full rounded-lg border border-[#D5DBD0] bg-white px-3 py-2 text-xs"
+							class="max-w-full rounded-lg border border-[#D5DBD0] bg-white pl-3 pr-9 py-2 text-xs"
 						>
 
 							<option value="">
