@@ -897,55 +897,7 @@
 
 	<AppHeader active="dashboard" />
 
-	<main class="mx-auto max-w-[1600px] pb-3 pt-3">
-
-		<!-- SEITENKOPF -->
-
-		<div class="mb-3 flex flex-wrap items-center justify-end gap-3">
-
-			<div class="flex flex-wrap items-center gap-2">
-
-				<div
-					class={`flex items-center gap-2 rounded-md border px-3 py-2 ${
-						systemOnline
-							? 'border-success/20 bg-success-light'
-							: 'border-border bg-surface'
-					}`}
-				>
-					<span
-						class={`h-2 w-2 rounded-full ${
-							systemOnline ? 'bg-success' : 'bg-inactive'
-						}`}
-					></span>
-
-					<div>
-						<p class="text-[11px] font-semibold">
-							{systemOnline
-								? m.control_status_active()
-								: m.control_status_unavailable()}
-						</p>
-
-						<p class="text-[10px] text-secondary-text">
-							{data.statusData?.device_id ?? 'BioBox'}
-						</p>
-					</div>
-				</div>
-
-				<div class="rounded-md border border-border bg-surface px-3 py-2">
-
-					<p class="text-[10px] text-secondary-text">
-						{m.dashboard_last_measurement()}
-					</p>
-
-					<p class="text-xs font-semibold tabular-nums">
-						{formatDateTime(data.sensorData?.measuredAt)}
-					</p>
-
-				</div>
-
-			</div>
-
-		</div>
+	<main class="mx-auto max-w-[1600px] pb-3 pt-2">
 
 		<!-- HISTORISCHE DATEN -->
 
@@ -998,25 +950,30 @@
 
 		<!-- MESSWERTE -->
 
-		<div class="mb-2 flex items-center justify-between">
-
+		<div class="mb-2 flex flex-wrap items-center justify-between gap-3">
 			<h2 class="text-xs font-semibold">
 				{readingsFresh
 					? m.dashboard_readings()
-					: translate(
-						'Letzte Messwerte',
-						'Latest measurements',
-						'Matjet e fundit'
-					)}
+					: translate('Letzte Messwerte', 'Latest measurements', 'Matjet e fundit')}
 			</h2>
 
-			<a
-				href="/live-daten"
-				class="text-[11px] font-medium text-primary hover:underline"
-			>
-				{m.dashboard_all_readings()} →
-			</a>
+			<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+				<div class="flex flex-wrap items-center gap-2 text-[12px]">
+					<span class="text-secondary-text">{m.dashboard_last_measurement()}:</span>
+					<span class="font-medium tabular-nums">{formatDateTime(data.sensorData?.measuredAt)}</span>
+				</div>
 
+				<div class="flex items-center gap-2 rounded-md border border-border bg-surface px-3 py-2 text-[11px]" title={data.statusData?.device_id ?? 'BioBox'}>
+					<span class={`h-2 w-2 shrink-0 rounded-full ${systemOnline ? 'bg-success' : 'bg-inactive'}`}></span>
+					<span class="font-semibold text-secondary-text">{systemOnline ? m.control_status_active() : m.control_status_unavailable()}</span>
+					<span class="h-4 w-px bg-border"></span>
+					<span class="text-secondary-text">{data.statusData?.device_id ?? 'BioBox'}</span>
+				</div>
+
+				<a href="/live-daten" class="text-[11px] font-medium text-primary hover:underline">
+					{m.dashboard_all_readings()} →
+				</a>
+			</div>
 		</div>
 
 		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
