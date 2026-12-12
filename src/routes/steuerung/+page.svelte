@@ -1384,11 +1384,11 @@
 			<circle cx="10" cy="18" r="2" fill="currentColor"/>
 
 		{:else if name === 'gear'}
-			<path d="M10 2h4l.6 3 2 .9 2.6-1.5 2.8 2.8-1.5 2.6.9 2 2.6.6v4l-3 .6-.9 2 1.5 2.6-2.8 2.8-2.6-1.5-2 .9-.6 3h-4l-.6-3-2-.9-2.6 1.5-2.8-2.8 1.5-2.6-.9-2-3-.6v-4l2.6-.6.9-2L5.6 4.4l2.6 1.5 2-.9Z" transform="translate(1 0) scale(.84)"/>
+			<path d="M19.39 8.94 L19.83 10.34 L21.85 10.26 L21.85 13.74 L19.83 13.66 L19.39 15.06 L19.39 15.06 L18.71 16.36 L20.19 17.74 L17.74 20.19 L16.36 18.71 L15.06 19.39 L15.06 19.39 L13.66 19.83 L13.74 21.85 L10.26 21.85 L10.34 19.83 L8.94 19.39 L8.94 19.39 L7.64 18.71 L6.26 20.19 L3.81 17.74 L5.29 16.36 L4.61 15.06 L4.61 15.06 L4.17 13.66 L2.15 13.74 L2.15 10.26 L4.17 10.34 L4.61 8.94 L4.61 8.94 L5.29 7.64 L3.81 6.26 L6.26 3.81 L7.64 5.29 L8.94 4.61 L8.94 4.61 L10.34 4.17 L10.26 2.15 L13.74 2.15 L13.66 4.17 L15.06 4.61 L15.06 4.61 L16.36 5.29 L17.74 3.81 L20.19 6.26 L18.71 7.64 L19.39 8.94 Z"/>
 			<circle cx="12" cy="12" r="3.2"/>
 
 		{:else if name === 'hand'}
-			<path d="M7 12V5a2 2 0 0 1 4 0v6M11 9V3a2 2 0 0 1 4 0v8M15 8a2 2 0 0 1 4 0v8a6 6 0 0 1-6 6h-2c-2 0-3-1-5-3l-3-5a2 2 0 0 1 3-2l3 3"/>
+			<path d="M8 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.5-2.7L3 14.5a1.6 1.6 0 0 1 2.5-2L8 15"/>
 
 		{:else if name === 'warning'}
 			<path d="m12 3 10 18H2L12 3Z"/>
@@ -1502,26 +1502,53 @@
 
 	<AppHeader active="steuerung" />
 
-	<main class="mx-auto max-w-[1600px] pb-6 pt-5">
+	<main class="mx-auto max-w-[1600px] pb-6 pt-3">
 
-		<!-- SEITENKOPF -->
+		<!-- BEFEHLSRÜCKMELDUNG -->
 
-		<div class="mb-5 flex flex-wrap items-center justify-between gap-4">
+		{#if commandMessage}
 
-			<div>
-				<h1 class="text-[28px] font-semibold leading-tight tracking-[-0.04em]">
-					{t('Steuerung', 'Control', 'Kontrolli')}
-				</h1>
+			<div
+				role="status"
+				class={`mb-4 flex items-center gap-2 rounded-lg border px-4 py-3 text-xs ${
+					commandError
+						? 'border-danger/30 bg-danger-light text-danger'
+						: 'border-border bg-surface text-secondary-text'
+				}`}
+			>
+				{@render icon(commandError ? 'warning' : 'info')}
 
-				<p class="mt-1 text-[13px] text-secondary-text">
-					{t(
-						'Steuere deine BioBox manuell, definiere Zielwerte und Zeitpläne.',
-						'Control your BioBox manually, define targets and schedules.',
-						'Kontrollo BioBox manualisht, përcakto objektivat dhe oraret.'
-					)}
-				</p>
+				<span class="flex-1">
+					{commandMessage}
+				</span>
+
+				<button
+					type="button"
+					onclick={() => commandMessage = ''}
+					aria-label={t('Schließen', 'Close', 'Mbyll')}
+				>
+					{@render icon('close', 'h-4 w-4')}
+				</button>
 			</div>
 
+		{/if}
+
+		<!-- BETRIEBSMODUS -->
+
+		<section class="rounded-lg border border-border bg-surface p-4">
+
+			<div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+				<div class="flex items-center gap-3">
+
+					<span class="text-primary">
+						{@render icon('settings', 'h-7 w-7')}
+					</span>
+
+					<h2 class="text-lg font-semibold">
+						{t('Betriebsmodus', 'Operating mode', 'Modaliteti')}
+					</h2>
+
+				</div>
 			<div class="ml-auto flex flex-wrap items-center justify-end gap-4">
 
 				<span class="rounded-md border border-border bg-surface px-2.5 py-1.5 text-[11px] font-medium text-secondary-text">
@@ -1591,55 +1618,9 @@
 				</div>
 
 			</div>
-
-		</div>
-
-		<!-- BEFEHLSRÜCKMELDUNG -->
-
-		{#if commandMessage}
-
-			<div
-				role="status"
-				class={`mb-4 flex items-center gap-2 rounded-lg border px-4 py-3 text-xs ${
-					commandError
-						? 'border-danger/30 bg-danger-light text-danger'
-						: 'border-border bg-surface text-secondary-text'
-				}`}
-			>
-				{@render icon(commandError ? 'warning' : 'info')}
-
-				<span class="flex-1">
-					{commandMessage}
-				</span>
-
-				<button
-					type="button"
-					onclick={() => commandMessage = ''}
-					aria-label={t('Schließen', 'Close', 'Mbyll')}
-				>
-					{@render icon('close', 'h-4 w-4')}
-				</button>
 			</div>
 
-		{/if}
-
-		<!-- BETRIEBSMODUS -->
-
-		<section class="rounded-lg border border-border bg-surface p-4">
-
-			<div class="grid grid-cols-1 items-center gap-4 md:grid-cols-2 xl:grid-cols-[230px_1fr_1fr_0.85fr]">
-
-				<div class="flex items-center gap-3 px-2">
-
-					<span class="text-primary">
-						{@render icon('settings', 'h-7 w-7')}
-					</span>
-
-					<h2 class="text-lg font-semibold">
-						{t('Betriebsmodus', 'Operating mode', 'Modaliteti')}
-					</h2>
-
-				</div>
+			<div class="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3">
 
 				<!-- AUTOMATISCH -->
 
@@ -2004,7 +1985,7 @@
 							id={`duration-${pump.id}`}
 							bind:value={requestedDuration[pump.id]}
 							disabled={!manualAvailable}
-							class="w-24 rounded-md border border-border bg-surface px-2.5 py-1.5 text-[13px] disabled:cursor-not-allowed"
+							class="w-24 rounded-md border border-border bg-surface pl-2.5 pr-8 py-1.5 text-[13px] disabled:cursor-not-allowed"
 						>
 							{#each durations as duration}
 								<option value={duration}>{duration} s</option>
@@ -2267,7 +2248,7 @@
 									bind:value={scheduleComponent}
 									onchange={changeScheduleComponent}
 									disabled={savingSchedule}
-									class="rounded-md border border-border bg-surface px-3 py-2 text-sm"
+									class="rounded-md border border-border bg-surface pl-3 pr-8 py-2 text-sm"
 								>
 									{#each scheduleRows as row}
 										<option value={row.id}>
